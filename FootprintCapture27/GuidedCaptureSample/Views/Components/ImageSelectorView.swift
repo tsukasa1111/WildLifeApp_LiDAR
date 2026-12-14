@@ -1,20 +1,25 @@
 import SwiftUI
-import ImageIO
 
 struct LocalImageThumbnail: View {
     let url: URL
     let size: CGFloat
+    @Environment(\.displayScale) private var displayScale
     @State private var thumbnail: CGImage?
-    @State private var finishedLoading = false
+    @State private var loadedURL: URL?
+
+    private struct Request: Equatable {
+        let url: URL
+        let pixels: Int
+    }
 
     var body: some View {
         ZStack {
             Color.gray.opacity(0.2)
-            if let thumbnail {
+            if loadedURL == url, let thumbnail {
                 Image(decorative: thumbnail, scale: 1.0)
                     .resizable()
                     .scaledToFill()
-            } else if finishedLoading {
+            } else if loadedURL == url {
                 Image(systemName: "photo")
                     .foregroundColor(.secondary)
             } else {
@@ -23,18 +28,11 @@ struct LocalImageThumbnail: View {
         }
         .frame(width: size, height: size)
         .clipped()
-        .task(id: url) {
-            thumbnail = nil
-            finishedLoading = false
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: Int(size * 2)
-            ]
-            if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
-                thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-            }
-            finishedLoading = true
+        .task(id: Request(url: url, pixels: Int(size * displayScale))) {
+            let image = await GalleryThumbnailLoader.shared.thumbnail(for: url, maxPixelSize: Int(size * displayScale))
+            guard !Task.isCancelled else { return }
+            thumbnail = image
+            loadedURL = url
         }
     }
 }
@@ -44,7 +42,7 @@ struct ImageSelectorView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let availableImages: [URL]
     @Binding var selectedIndex: Int
-    var onSelectionChanged: ((Int) -> Void)? = nil
+    var markedImageName: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -52,13 +50,13 @@ struct ImageSelectorView: View {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 160 : 96))], spacing: 16) {
                         ForEach(Array(availableImages.enumerated()), id: \.element) { index, url in
+                            let marked = url.lastPathComponent == markedImageName
                             Button {
                                 selectedIndex = index
-                                onSelectionChanged?(index)
                                 dismiss()
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    LocalImageThumbnail(url: url, size: 92)
+                                    LocalImageThumbnail(url: url, size: typeSize.isAccessibilitySize ? 144 : 92)
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                         .overlay(alignment: .topTrailing) {
                                             if index == selectedIndex {
@@ -68,12 +66,24 @@ struct ImageSelectorView: View {
                                                     .padding(4)
                                             }
                                         }
+                                        .overlay(alignment: .bottomLeading) {
+                                            if marked {
+                                                Label("印つき", systemImage: "pawprint.fill")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 3)
+                                                    .background(.black.opacity(0.75), in: Capsule())
+                                                    .padding(4)
+                                            }
+                                        }
                                     Text("写真 \(index + 1)").font(.subheadline)
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("写真 \(index + 1)")
+                            .accessibilityValue(marked ? "印つき" : "")
                             .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
                             .id(url)
                         }

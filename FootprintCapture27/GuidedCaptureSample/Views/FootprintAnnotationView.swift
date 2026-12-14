@@ -4,9 +4,113 @@ Allows users to mark footprint locations on captured images
 */
 
 import SwiftUI
+import Darwin
 import os
 
 private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem, category: "FootprintAnnotationView")
+
+/// Stage both files in the capture folder so running out of space won't overwrite
+/// the saved photo before the annotation data has been written.
+enum FootprintAnnotationStore {
+    static func write(jpeg: Data, metadata: Data, imageURL: URL, metadataURL: URL) throws {
+        let files = FileManager.default
+        let staging = imageURL.deletingLastPathComponent()
+            .appendingPathComponent(".annotations-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: staging, withIntermediateDirectories: false)
+        var keepBackup = false
+        defer {
+            if !keepBackup { try? files.removeItem(at: staging) }
+        }
+        let photo = staging.appendingPathComponent("new.jpg")
+        let json = staging.appendingPathComponent("new.json")
+        let backup = staging.appendingPathComponent("previous.jpg")
+        try jpeg.write(to: photo)
+        try metadata.write(to: json)
+
+        var isDirectory: ObjCBool = false
+        let hadPhoto = files.fileExists(atPath: imageURL.path, isDirectory: &isDirectory)
+        if hadPhoto {
+            guard !isDirectory.boolValue else { throw CocoaError(.fileWriteFileExists) }
+            do {
+                try files.linkItem(at: imageURL, to: backup)
+            } catch {
+                try files.copyItem(at: imageURL, to: backup)
+            }
+        }
+
+        try replace(photo, at: imageURL)
+        do {
+            try replace(json, at: metadataURL)
+        } catch {
+            // rename leaves the old JSON untouched on failure. Restore its matching
+            // JPEG, retaining the backup for recovery if even that operation fails.
+            if hadPhoto {
+                keepBackup = true
+                try replace(backup, at: imageURL)
+                keepBackup = false
+            } else {
+                try files.removeItem(at: imageURL)
+            }
+            throw error
+        }
+    }
+
+    private static func replace(_ source: URL, at destination: URL) throws {
+        guard Darwin.rename(source.path, destination.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+}
+
+/// Only the editor needs the original dimensions, orientation and pixels for export.
+/// The confirmation screen and image picker hold bounded previews instead.
+struct FootprintEditorSheet: View {
+    let sourceURL: URL
+    let captureFolderManager: CaptureFolderManager
+    let legacySourceImageName: String?
+    let onSaveComplete: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var original: UIImage?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        if let original {
+            FootprintAnnotationView(
+                captureImage: original,
+                captureFolderManager: captureFolderManager,
+                sourceImageName: sourceURL.lastPathComponent,
+                legacySourceImageName: legacySourceImageName,
+                onSaveComplete: onSaveComplete
+            )
+        } else {
+            VStack(spacing: 16) {
+                if failed {
+                    Label("写真を開けませんでした", systemImage: "photo.badge.exclamationmark")
+                    Button("再試行") { attempt += 1 }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    ProgressView("写真を読み込んでいます…")
+                }
+                Button("キャンセル", role: .cancel) { dismiss() }
+            }
+            .task(id: attempt) {
+                failed = false
+                let image = await Self.loadOriginal(at: sourceURL)
+                guard !Task.isCancelled else { return }
+                original = image
+                failed = image == nil
+            }
+        }
+    }
+
+    private nonisolated static func loadOriginal(at url: URL) async -> UIImage? {
+        guard !Task.isCancelled, let image = UIImage(contentsOfFile: url.path),
+              !Task.isCancelled else { return nil }
+        return image.preparingForDisplay() ?? image
+    }
+}
 
 struct FootprintAnnotationView: View {
     @EnvironmentObject var appModel: AppDataModel
@@ -18,6 +122,7 @@ struct FootprintAnnotationView: View {
     @State private var confirmReplace = false
     @State private var showingSaveConfirmation = false
     @State private var showingSaveError = false
+    @State private var isSaving = false
     @State private var dragOffset: CGSize = .zero
     @State private var dragAnnotation: FootprintAnnotation?
     @State private var scaleAnnotation: FootprintAnnotation?
@@ -138,7 +243,15 @@ struct FootprintAnnotationView: View {
                     )
                 }
         }
-        .interactiveDismissDisabled(initialAnnotations != annotations)
+        .disabled(isSaving)
+        .overlay {
+            if isSaving {
+                ProgressView("印を保存しています…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .interactiveDismissDisabled(isSaving || initialAnnotations != annotations)
         .alert("変更を破棄しますか？", isPresented: $confirmDiscard) {
             Button("編集を続ける", role: .cancel) {}
             Button("破棄", role: .destructive) { dismiss() }
@@ -426,40 +539,48 @@ struct FootprintAnnotationView: View {
     }
     
     private func saveChanges() {
-        if saveAnnotatedImage() {
-            initialAnnotations = annotations
-            showingSaveConfirmation = true
-        } else {
-            showingSaveError = true
+        guard !isSaving else { return }
+        isSaving = true
+        let metadata = AnnotationMetadata(
+            annotations: annotations, imageSize: captureImage.size,
+            timestamp: Date(), sourceImageName: sourceImageName
+        )
+        Task { @MainActor in
+            defer { isSaving = false }
+            let renderer = ImageRenderer(content: createAnnotatedImageView())
+            renderer.proposedSize = ProposedViewSize(captureImage.size)
+            renderer.scale = 1
+            guard let image = renderer.uiImage else {
+                showingSaveError = true
+                return
+            }
+            do {
+                try await Self.save(
+                    image: OrientationTransform.correctImageOrientation(image),
+                    metadata: metadata,
+                    imageURL: captureFolderManager.annotatedImageURL,
+                    metadataURL: captureFolderManager.annotationMetadataURL
+                )
+                initialAnnotations = metadata.annotations
+                showingSaveConfirmation = true
+            } catch {
+                logger.error("Failed to save footprint annotations: \(error)")
+                showingSaveError = true
+            }
         }
     }
 
-    private func saveAnnotatedImage() -> Bool {
-        let originalImage = processedImage ?? captureImage
-        let renderer = ImageRenderer(content: createAnnotatedImageView())
-        
-        // 元画像のサイズを維持し、高解像度でレンダリング
-        renderer.proposedSize = ProposedViewSize(originalImage.size)
-        renderer.scale = 1.0  // 等倍でレンダリング（サイズブーストを活かす）
-        
-        if let annotatedImage = renderer.uiImage {
-            guard saveImageToFolder(annotatedImage) else { return false }
-            logger.log("✅ Successfully rendered annotated image at size: \(String(describing: annotatedImage.size)), scale: \(renderer.scale)x")
-            
-            // 足跡サイズの確認ログ
-            for (index, annotation) in annotations.enumerated() {
-                let baseSize = annotation.size.iconSize * annotation.scaleMultiplier
-                let savedSize = SavedFootprintMarker.calculateSaveSize(for: annotation)
-                let ratio = String(format: "%.1f", savedSize / baseSize)
-                logger.log("足跡 \(index + 1) 保存サイズ: \(baseSize)pt → \(savedSize)pt (x\(ratio)) - 中心基準配置")
-            }
-        } else {
-            logger.error("❌ Failed to render annotated image")
-            return false
+    private nonisolated static func save(image: UIImage, metadata: AnnotationMetadata,
+                                         imageURL: URL, metadataURL: URL) async throws {
+        guard let jpeg = image.jpegData(compressionQuality: 0.95) else {
+            throw CocoaError(.fileWriteUnknown)
         }
-        return true
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try FootprintAnnotationStore.write(jpeg: jpeg, metadata: encoder.encode(metadata),
+                                           imageURL: imageURL, metadataURL: metadataURL)
     }
-    
+
     private func createAnnotatedImageView() -> some View {
         let imageToUse = processedImage ?? captureImage
         
@@ -490,96 +611,14 @@ struct FootprintAnnotationView: View {
         .clipped()
     }
     
-    private func saveImageToFolder(_ image: UIImage) -> Bool {
-        let annotatedImageURL = captureFolderManager.captureFolder
-            .appendingPathComponent("annotated_footprints.jpg")
-        
-        // 画像の向きを縦画面に修正
-        let correctedImage = OrientationTransform.correctImageOrientation(image)
-        
-        if let imageData = correctedImage.jpegData(compressionQuality: 0.95) {
-            do {
-                try imageData.write(to: annotatedImageURL, options: .atomic)
-                
-                // 詳細なサイズ情報をログ出力
-                let metadata = AnnotationMetadata(
-                    annotations: annotations,
-                    imageSize: CGSize(width: captureImage.size.width, height: captureImage.size.height),
-                    timestamp: Date(),
-                    sourceImageName: sourceImageName
-                )
-                
-                // Save annotation metadata
-                try saveAnnotationMetadata(metadata)
-                let stats = metadata.sizeStatistics
-                
-                logger.log("=== 保存する足跡情報 (\(annotations.count)個) ===")
-                logger.log("サイズ統計: 平均=\(String(format: "%.1f", stats.averageSize))pt, 範囲=\(String(format: "%.1f", stats.minSize))-\(String(format: "%.1f", stats.maxSize))pt")
-                logger.log("最频出サイズ: \(stats.mostCommonSize?.label ?? "N/A"), バラエティ: \(String(format: "%.2f", stats.sizeVariety))")
-                logger.log("足跡占有率: \(String(format: "%.3f", metadata.totalFootprintArea * 100))%")
-                
-                for (index, annotation) in annotations.enumerated() {
-                    let bounds = annotation.boundingSize
-                    logger.log("足跡 \(index + 1): サイズ=\(annotation.size.label)(\(String(format: "%.1f", annotation.actualSizeInPixels))pt), 境界=\(String(format: "%.1f", bounds.width))x\(String(format: "%.1f", bounds.height)), 位置=(\(String(format: "%.3f", annotation.position.x)), \(String(format: "%.3f", annotation.position.y)))")
-                }
-                logger.log("=== 保存完了: annotated_footprints.jpg ===")
-                
-                logger.log("✅ Successfully saved annotated image with \(annotations.count) footprints")
-                return true
-            } catch {
-                logger.error("Failed to save annotated image: \(error)")
-            }
-        }
-        return false
-    }
-    
-    
     private func loadExistingAnnotations() {
-        let metadataURL = captureFolderManager.captureFolder.appendingPathComponent("footprint_annotations.json")
-        
-        guard FileManager.default.fileExists(atPath: metadataURL.path) else {
-            logger.log("No existing annotations found - starting fresh")
+        guard let saved = captureFolderManager.loadAnnotationMetadata(),
+              (saved.sourceImageName ?? legacySourceImageName) == sourceImageName else {
+            annotations = []
             return
         }
-        
-        do {
-            let data = try Data(contentsOf: metadataURL)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let existingMetadata = try decoder.decode(AnnotationMetadata.self, from: data)
-            if let savedImageName = existingMetadata.sourceImageName ?? legacySourceImageName,
-               let sourceImageName,
-               savedImageName != sourceImageName {
-                annotations = []
-                return
-            }
-            annotations = existingMetadata.annotations
-            logger.log("Loaded \(annotations.count) existing annotations")
-        } catch {
-            logger.error("Failed to load existing annotations: \(error)")
-            annotations = [] // エラーの場合は空の配列から開始
-        }
+        annotations = saved.annotations
     }
-    
-    private func saveAnnotationMetadata(_ metadata: AnnotationMetadata) throws {
-        let metadataURL = captureFolderManager.captureFolder
-            .appendingPathComponent("footprint_annotations.json")
-        
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(metadata)
-        try data.write(to: metadataURL, options: .atomic)
-        logger.log("Saved annotation metadata")
-    }
-    
-    // Moved to Utils/OrientationTransform.swift
-    // private func correctImageOrientation(_ image: UIImage) -> UIImage { ... }
-    
-    // Moved to Utils/OrientationTransform.swift
-    // private func transformLocationForImageOrientation(_ location: CGPoint, image: UIImage, geometry: GeometryProxy) -> CGPoint { ... }
-    
-    // Moved to Utils/OrientationTransform.swift
-    // private func reverseTransformPositionForImageOrientation(_ position: CGPoint, image: UIImage, geometry: GeometryProxy) -> CGPoint { ... }
 }
 
 // FootprintMarker moved to Views/Components/FootprintMarker.swift
