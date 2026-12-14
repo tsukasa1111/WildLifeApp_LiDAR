@@ -187,7 +187,7 @@ final class MetadataInputViewModel: ObservableObject {
                 weather: weather,
                 substrate: softnessOptions.first(where: { $0.0 == softness })?.2,
                 notes: notes.isEmpty ? nil : notes,
-                location: appModel.scanStartLocation ?? appModel.currentLocation,
+                location: appModel.scanStartLocation,
                 timestamp: Date()
             )
             guard let cfm = appModel.captureFolderManager else {

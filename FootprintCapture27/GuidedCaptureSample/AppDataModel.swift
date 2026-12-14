@@ -16,7 +16,7 @@ private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem,
                             category: "AppDataModel")
 
 @MainActor
-final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationManagerDelegate {
+final class AppDataModel: NSObject, ObservableObject, Identifiable {
 
     /// When we start the capture phase, this will be set to the correct locations in the captureFolderManager.
     var objectCaptureSession: ObjectCaptureSession? {
@@ -96,8 +96,6 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
     // Shows whether the tutorial has played once during a session.
     @Published var tutorialPlayedOnce = false
     
-    // Current location for metadata (captured at scan start)
-    
     // 🚀 バックグラウンド3Dモデル生成システム
     @Published var isBackgroundProcessingEnabled = true
     @Published var backgroundProcessingStatus: BackgroundProcessingStatus = .idle
@@ -161,17 +159,12 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
         }
     }
     
-    @ObservationIgnored var currentLocation: CLLocation?
-    
-    // Scan start location (fixed position info)
-    @ObservationIgnored var scanStartLocation: CLLocation?
-    
+    @Published private(set) var scanStartLocation: CLLocation?
+    private var locationRequest: ScanLocationRequest?
+
     // Metadata for the current capture
     private(set) var traceMetadata: TraceMetadata?
     
-    // Location manager
-    private var locationManager: CLLocationManager?
-
     // Postpone creating ObjectCaptureSession and PhotogrammetrySession until necessary.
     override init() {
         super.init()
@@ -180,7 +173,6 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
                                                selector: #selector(handleAppTermination(notification:)),
                                                name: UIApplication.willTerminateNotification,
                                                object: nil)
-        setupLocationManager()
     }
 
     deinit {
@@ -213,6 +205,7 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
     }
 
     func removeCaptureFolder() {
+        clearScanLocation()
         logger.log("Removing the capture folder...")
         guard let url = captureFolderManager?.captureFolder else { return }
         try? FileManager.default.removeItem(at: url)
@@ -258,6 +251,7 @@ extension AppDataModel {
         tasks.append(
             Task<Void, Never> { [weak self] in
                 for await newFeedback in model.feedbackUpdates {
+                    guard !Task.isCancelled, self?.objectCaptureSession === model else { return }
                     logger.debug("Task got async feedback change to: \(String(describing: newFeedback))")
                     self?.updateFeedbackMessages(for: newFeedback)
                 }
@@ -266,6 +260,7 @@ extension AppDataModel {
 
         tasks.append(Task<Void, Never> { [weak self] in
             for await newState in model.stateUpdates {
+                guard !Task.isCancelled, self?.objectCaptureSession === model else { return }
                 logger.debug("Task got async state change to: \(String(describing: newState))")
                 self?.onStateChanged(newState: newState)
             }
@@ -285,9 +280,12 @@ extension AppDataModel {
     @objc
     private func handleAppTermination(notification: Notification) {
         logger.log("Notification for the app termination is received...")
-        if state == .ready || state == .capturing {
-            removeCaptureFolder()
-        }
+        // Leave any saved shots recoverable in the gallery after an interruption.
+        guard state == .ready || state == .capturing,
+              let folder = captureFolderManager?.imagesFolder,
+              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+              files.isEmpty, objectCaptureSession?.numberOfShotsTaken == 0 else { return }
+        removeCaptureFolder()
     }
 
     // Public method to create new capture session (with camera permission guard)
@@ -352,6 +350,7 @@ extension AppDataModel {
             return
         }
 
+        clearScanLocation()
         captureFolderManager = try CaptureFolderManager()
         objectCaptureSession = ObjectCaptureSession()
         guard let session = objectCaptureSession else {
@@ -442,6 +441,8 @@ extension AppDataModel {
 
     private func reset() {
         logger.info("reset() called...")
+        clearScanLocation()
+        traceMetadata = nil
         photogrammetrySession = nil
         objectCaptureSession = nil
         captureFolderManager = nil
@@ -531,6 +532,10 @@ extension AppDataModel {
             case .failed:
                 logger.error("App failed state error=\(String(describing: self.error))")
                 // We will show error screen here
+            case .metadataCompleted:
+                // Saving finalizes the observation. Do not write a late fix to a separate file.
+                locationRequest?.cancel()
+                locationRequest = nil
             case .draftSaved:
                 // Show draft saved completion screen
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
@@ -624,60 +629,24 @@ extension AppDataModel {
     
     // MARK: - Location Methods
     
-    private func setupLocationManager() {
-        locationManager = CLLocationManager()
-        locationManager?.delegate = self
-        locationManager?.desiredAccuracy = kCLLocationAccuracyBest
-        
-        // Request location permission
-        checkLocationAuthorizationAndStart()
+    private func clearScanLocation() {
+        locationRequest?.cancel()
+        locationRequest = nil
+        scanStartLocation = nil
     }
-    
-    private func checkLocationAuthorizationAndStart() {
-        guard let locationManager = locationManager else { return }
-        
-        switch locationManager.authorizationStatus {
-        case .notDetermined:
-            locationManager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            logger.log("🔋 Location permission ready - will request on scan start")
-        case .denied, .restricted:
-            logger.warning("Location access denied or restricted")
-        @unknown default:
-            logger.warning("Unknown location authorization status")
-        }
-    }
-    
-    func startLocationUpdates() {
-        // 常時位置情報取得は無効化（バッテリー節約）
-        // スキャン開始時のみ単発で位置情報を取得
-        logger.log("Location updates disabled for battery saving - using one-time location request")
-    }
-    
+
     func captureScanStartLocation() {
-        logger.log("🔋 One-time location request for scan start (battery optimized)")
-        
-        guard let locationManager = locationManager else {
-            logger.warning("LocationManager not available")
-            return
+        clearScanLocation()
+        guard let folder = captureFolderManager?.captureFolder else { return }
+        let request = ScanLocationRequest()
+        locationRequest = request
+        request.start { [weak self] fix in
+            guard let self, self.captureFolderManager?.captureFolder == folder else { return }
+            self.scanStartLocation = fix
+            self.saveLocationToFolder(fix)
         }
-        
-        guard CLLocationManager.locationServicesEnabled() else {
-            logger.warning("Location services not enabled")
-            return
-        }
-        
-        guard locationManager.authorizationStatus == .authorizedWhenInUse || 
-              locationManager.authorizationStatus == .authorizedAlways else {
-            logger.warning("Location access not authorized")
-            return
-        }
-        
-        // 単発で位置情報を要求（バッテリー節約）
-        locationManager.requestLocation()
-        logger.log("📍 Requested one-time location for scan start")
     }
-    
+
     private func saveLocationToFolder(_ location: CLLocation) {
         guard let captureFolderManager = captureFolderManager else { return }
         
@@ -693,52 +662,10 @@ extension AppDataModel {
                 "timestamp": location.timestamp.timeIntervalSince1970
             ]
             let data = try JSONSerialization.data(withJSONObject: locationData)
-            try data.write(to: locationFile)
+            try data.write(to: locationFile, options: .atomic)
             logger.log("Location saved to: \(locationFile.path)")
         } catch {
             logger.error("Failed to save location: \(error)")
-        }
-    }
-    
-    func stopLocationUpdates() {
-        // 単発リクエストのため停止処理は不要
-        logger.log("🔋 No need to stop - using one-time location requests only")
-    }
-    
-    // MARK: - CLLocationManagerDelegate
-    
-    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
-        
-        Task { @MainActor in
-            // スキャン開始時の単発位置情報取得
-            self.scanStartLocation = location
-            logger.log("📍 Scan start location captured: \(location.coordinate.latitude), \(location.coordinate.longitude)")
-            
-            // ファイルに保存
-            self.saveLocationToFolder(location)
-        }
-    }
-    
-    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in
-            logger.error("Location manager failed with error: \(error)")
-        }
-    }
-    
-    nonisolated func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
-        Task { @MainActor in
-            logger.log("Location authorization changed to: \(status.rawValue)")
-            switch status {
-            case .authorizedWhenInUse, .authorizedAlways:
-                logger.log("🔋 Location authorization granted - ready for scan-time requests")
-            case .denied, .restricted:
-                logger.warning("Location authorization denied or restricted")
-            case .notDetermined:
-                logger.log("Location authorization not determined")
-            @unknown default:
-                logger.warning("Unknown location authorization status")
-            }
         }
     }
     

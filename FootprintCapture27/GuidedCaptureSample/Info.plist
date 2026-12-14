@@ -9,9 +9,9 @@
 	<key>UIApplicationSceneManifest</key>
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>This app uses location to record the GPS coordinates where animal tracks were captured for research purposes.</string>
+	<string>調査地点を記録するため、撮影開始時に位置情報を取得します。許可しなくても撮影できます。</string>
 	<key>NSLocationUsageDescription</key>
-	<string>This app uses location to record the GPS coordinates where animal tracks were captured for research purposes.</string>
+	<string>調査地点を記録するため、撮影開始時に位置情報を取得します。許可しなくても撮影できます。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

@@ -34,11 +34,11 @@ struct MetadataInputView: View {
     
     // 位置情報表示用のcomputed properties
     private var hasValidLocation: Bool {
-        return appModel.currentLocation != nil || appModel.scanStartLocation != nil
+        return appModel.scanStartLocation != nil
     }
     
     private var displayLocation: CLLocation? {
-        return appModel.scanStartLocation ?? appModel.currentLocation
+        return appModel.scanStartLocation
     }
     
     private var locationIcon: String {

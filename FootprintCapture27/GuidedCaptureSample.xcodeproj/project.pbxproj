@@ -88,6 +88,7 @@
 		E88B94272E09360C0085DD3E /* MetadataCompletionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E88B94262E09360C0085DD3E /* MetadataCompletionView.swift */; };
 		E89A88CF2DFB5D3B0044AF22 /* ActionSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88CE2DFB5D3B0044AF22 /* ActionSelectionView.swift */; };
 		E89A88D12DFBBA570044AF22 /* TraceMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */; };
+		DA9900100026112000000004 /* ScanLocationRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000005 /* ScanLocationRequest.swift */; };
 		DA9900100026112000000002 /* GalleryThumbnailLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000003 /* GalleryThumbnailLoader.swift */; };
 		DA9900100026112000000000 /* GalleryRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000001 /* GalleryRecord.swift */; };
 		E89A88D32DFBBB220044AF22 /* MetadataInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D22DFBBB220044AF22 /* MetadataInputView.swift */; };
@@ -190,6 +191,7 @@
 		E88B94262E09360C0085DD3E /* MetadataCompletionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataCompletionView.swift; sourceTree = "<group>"; };
 		E89A88CE2DFB5D3B0044AF22 /* ActionSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionSelectionView.swift; sourceTree = "<group>"; };
 		E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraceMetadata.swift; sourceTree = "<group>"; };
+		DA9900100026112000000005 /* ScanLocationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLocationRequest.swift; sourceTree = "<group>"; };
 		DA9900100026112000000003 /* GalleryThumbnailLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryThumbnailLoader.swift; sourceTree = "<group>"; };
 		DA9900100026112000000001 /* GalleryRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryRecord.swift; sourceTree = "<group>"; };
 		E89A88D22DFBBB220044AF22 /* MetadataInputView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataInputView.swift; sourceTree = "<group>"; };
@@ -247,6 +249,7 @@
 				E827F2492E71BE46007BE865 /* Docs */,
 				E827F2342E714183007BE865 /* Models */,
 				E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */,
+				DA9900100026112000000005 /* ScanLocationRequest.swift */,
 				DA9900100026112000000003 /* GalleryThumbnailLoader.swift */,
 				DA9900100026112000000001 /* GalleryRecord.swift */,
 				64A07E202BFEA1F100FDE113 /* Info.plist */,
@@ -560,6 +563,7 @@
 				E89A88CF2DFB5D3B0044AF22 /* ActionSelectionView.swift in Sources */,
 				E89A88D72DFDCAD50044AF22 /* LiquidGlassModifier.swift in Sources */,
 				E89A88D12DFBBA570044AF22 /* TraceMetadata.swift in Sources */,
+				DA9900100026112000000004 /* ScanLocationRequest.swift in Sources */,
 				DA9900100026112000000002 /* GalleryThumbnailLoader.swift in Sources */,
 				DA9900100026112000000000 /* GalleryRecord.swift in Sources */,
 				64A07DE82BFE7CDA00FDE113 /* GuidedCaptureSampleApp.swift in Sources */,
@@ -775,7 +779,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GuidedCaptureSample/Info.plist;
-				INFOPLIST_KEY_NSCameraUsageDescription = "This app uses the camera to scan objects.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "動物の足跡と周囲の地面を撮影し、写真や3Dモデルを保存します。";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -811,7 +815,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GuidedCaptureSample/Info.plist;
-				INFOPLIST_KEY_NSCameraUsageDescription = "This app uses the camera to scan objects.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "動物の足跡と周囲の地面を撮影し、写真や3Dモデルを保存します。";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
