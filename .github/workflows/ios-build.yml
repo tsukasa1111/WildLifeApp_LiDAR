@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+      - name: Check gallery, saved files, point clouds and scene reuse
+        run: bash FootprintCapture27/QualityTests/check.sh
       - name: Build for iOS Simulator
         run: |
           xcodebuild \
@@ -41,6 +43,18 @@ jobs:
           cat > "$FIXTURE_FOLDER/metadata.json" <<'JSON'
           {"animalType":"シカ","hasFootprint":true,"traceType":"足跡","timestamp":1794911460}
           JSON
+          python3 - "$FIXTURE_FOLDER/ultra_high_density_pointcloud.ply" <<'PYTHON'
+          import math, pathlib, sys
+          with pathlib.Path(sys.argv[1]).open("w") as f:
+              print("ply", "format ascii 1.0", "element vertex 6400",
+                    "property float x", "property float y", "property float z",
+                    "property uchar red", "property uchar green", "property uchar blue",
+                    "end_header", sep="\n", file=f)
+              for x in range(80):
+                  for y in range(80):
+                      z = math.sin(x/8) * math.cos(y/8)
+                      print(x/800, y/800, z/100, 40 + x*2, 180 + int(50*z), 240, file=f)
+          PYTHON
           xcrun simctl terminate "$SIMULATOR_ID" "$BUNDLE_ID"
           xcrun simctl launch "$SIMULATOR_ID" "$BUNDLE_ID"
           sleep 5
@@ -64,6 +78,13 @@ jobs:
               assert abs(px - x) < 0.03 and abs(py - 0.5) < 0.03, mark
               assert abs(mark["scaleMultiplier"] - 1.4) < 0.01
           assert (folder / "annotated_footprints.jpg").stat().st_size > 0
+          assert len((folder / "ultra_high_density_pointcloud.ply").read_text().splitlines()) == 6410
+          assert not list(folder.glob(".annotations-*"))
+          import subprocess
+          def dimensions(path):
+              result = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(path)], text=True)
+              return result.splitlines()[-2:]
+          assert dimensions(folder / "annotated_footprints.jpg") == dimensions(folder / "Images/IMG_0001.png")
           PYTHON
           sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/ui-smoke.png"
           sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/ui-gallery-item.png"

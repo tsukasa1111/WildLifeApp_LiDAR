@@ -50,7 +50,17 @@ final class GalleryUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.tap()
         XCTAssertTrue(app.navigationBars["キャプチャ詳細"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["足跡画像を確認"].waitForExistence(timeout: 5))
         attachScreen("detail")
+        let pointCloud = app.buttons["点群データを表示"]
+        XCTAssertTrue(pointCloud.waitForExistence(timeout: 5))
+        if !pointCloud.isHittable { app.swipeUp() }
+        pointCloud.tap()
+        XCTAssertTrue(app.staticTexts["6,400点"].waitForExistence(timeout: 10))
+        attachScreen("cloud")
+        app.navigationBars["点群データ"].buttons["閉じる"].tap()
+        XCTAssertTrue(app.navigationBars["キャプチャ詳細"].waitForExistence(timeout: 5))
+        if !app.buttons["足跡画像を確認"].isHittable { app.swipeDown() }
         verifyFootprintMarkup(in: app)
         app.buttons["編集"].tap()
         XCTAssertTrue(app.navigationBars["記録の編集"].waitForExistence(timeout: 5))
