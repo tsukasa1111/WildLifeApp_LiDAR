@@ -60,8 +60,8 @@ struct BottomOverlayButtons: View, OverlayButtons {
                     default:
                         HStack {
                             Spacer()
-                            ManualShotButton(isEnabled: session.canRequestImageCapture) {
-                                session.requestImageCapture()
+                            ManualShotButton(isEnabled: CaptureShotPolicy.canRequest(session)) {
+                                CaptureShotPolicy.requestIfPossible(session)
                             }
                         }
                 }
@@ -426,7 +426,7 @@ private struct NumOfImagesButton: View {
                     }
                 Text(String(format: LocalizedString.numOfImages,
                             session.numberOfShotsTaken,
-                            session.maximumNumberOfInputImages))
+                            CaptureShotPolicy.targetCount))
                 .font(.footnote)
                 .fontWidth(.condensed)
                 .fontDesign(.rounded)
@@ -436,13 +436,9 @@ private struct NumOfImagesButton: View {
         })
         .popover(isPresented: $showInfo) {
             VStack(alignment: .leading, spacing: 20) {
-                Label(LocalizedString.photoLimit, systemImage: "photo")
+                Label("自動撮影", systemImage: "photo")
                     .font(.headline)
-                Text(String(format: LocalizedString.createModelLimits,
-                            AppDataModel.minNumImages,
-                            session.maximumNumberOfInputImages))
-                Text(String(format: LocalizedString.captureMore,
-                            session.maximumNumberOfInputImages))
+                Text("\(CaptureShotPolicy.targetCount)枚に達すると自動で撮影を終了します。手動で撮った写真も枚数に含まれます。")
             }
             .foregroundStyle(colorScheme == .light ? .black : .white)
             .padding()
@@ -457,20 +453,5 @@ private struct NumOfImagesButton: View {
             bundle: Bundle.main,
             value: "%d/%d",
             comment: "Images taken over maximum number of images.")
-        static let photoLimit = NSLocalizedString(
-            "Photo limit (Object Capture)",
-            bundle: Bundle.main,
-            value: "写真制限",
-            comment: "Title for photo limit popover.")
-        static let createModelLimits = NSLocalizedString(
-            "To create a model on device you need a minimum of %d images and a maximum of %d images. (Object Capture)",
-            bundle: Bundle.main,
-            value: "デバイスでモデルを作成するには最低%d枚、最大%d枚の写真が必要です。",
-            comment: "Text to explain the photo limits in object capture.")
-        static let captureMore = NSLocalizedString(
-            "You can capture more than %d images and process them on your Mac. (Object Capture)",
-            bundle: Bundle.main,
-            value: "%d枚以上の写真を撮影してMacで処理することもできます。",
-            comment: "Text to explain the photo limit in object capture.")
     }
 }

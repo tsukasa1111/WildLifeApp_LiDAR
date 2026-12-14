@@ -7,6 +7,7 @@ struct TopOverlayActionBarLeft: View {
     var session: ObjectCaptureSession
     @Binding var showCaptureFolders: Bool
     var showCaptureFolderButton: Bool
+    @State private var confirmDiscard = false
 
     private var buttonHeight: CGFloat {
         44
@@ -49,6 +50,15 @@ struct TopOverlayActionBarLeft: View {
                 .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
             }
             .buttonStyle(.plain)
+            .disabled(!canCancel)
+            .alert("撮影を中止しますか？", isPresented: $confirmDiscard) {
+                Button("撮影を続ける", role: .cancel) {
+                    if canCancel && session.state == .capturing { session.resume() }
+                }
+                Button("破棄する", role: .destructive) { discardCapture() }
+            } message: {
+                Text("今回撮影した写真（\(session.numberOfShotsTaken)枚）は削除されます。")
+            }
 
             Spacer()
 
@@ -76,22 +86,28 @@ struct TopOverlayActionBarLeft: View {
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    private func onCancel() {
-        // Mirror existing behavior in original cancel button
-        if let ocSession = appModel.objectCaptureSession, ocSession.state != .completed {
-            switch ocSession.state {
-            case .failed(_): break
-            default: ocSession.cancel()
-            }
-        } else {
-            // Fallback to provided session reference
-            if session.state != .completed {
-                switch session.state {
-                case .failed(_): break
-                default: session.cancel()
-                }
-            }
+    private var canCancel: Bool {
+        guard appModel.objectCaptureSession === session else { return false }
+        switch session.state {
+        case .ready, .detecting: return true
+        case .capturing: return !CaptureShotPolicy.shouldFinish(session)
+        default: return false
         }
+    }
+
+    private func onCancel() {
+        guard canCancel else { return }
+        if session.state == .capturing {
+            session.pause()
+            confirmDiscard = true
+        } else {
+            discardCapture()
+        }
+    }
+
+    private func discardCapture() {
+        guard canCancel else { return }
+        session.cancel()
         appModel.removeCaptureFolder()
     }
 }
