@@ -1103,62 +1103,120 @@ private struct ThumbnailView: View {
 }
 */
 
+// Read the folder once per presentation. SwiftUI may rebuild the view on every
+// reconstruction progress update, even when the capture files haven't changed.
+private struct SessionDetailData {
+    let folder: URL
+    let images: [URL]
+    var modelURL: URL?
+    var pointCloudType: PointCloudType?
+    var metadata: TraceMetadata?
+    let metadataReadFailed: Bool
+    let location: CLLocation?
+
+    static func load(from folder: URL) async -> Self {
+        let images: [URL]
+        do {
+            images = try GalleryRecord.imageURLs(in: folder)
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } catch {
+            logger.error("Failed to read capture images: \(error)")
+            images = []
+        }
+
+        var metadata: TraceMetadata?
+        var metadataReadFailed = false
+        do {
+            let data = try Data(contentsOf: folder.appendingPathComponent("metadata.json"))
+            metadata = try JSONDecoder().decode(TraceMetadata.self, from: data)
+        } catch CocoaError.fileReadNoSuchFile {
+            // A draft without metadata can still be edited.
+        } catch {
+            // A read failure must not turn an existing record into a blank draft.
+            logger.error("Failed to read capture metadata: \(error)")
+            metadataReadFailed = true
+        }
+
+        let priority: [PointCloudType] = [.research, .enhanced, .standard, .traditional]
+        let pointCloudType = priority.first {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.rawValue).path)
+        }
+        let location = metadata == nil ? savedLocation(in: folder) : metadata?.location
+        return Self(folder: folder, images: images, modelURL: GalleryRecord.modelURL(in: folder),
+                    pointCloudType: pointCloudType, metadata: metadata,
+                    metadataReadFailed: metadataReadFailed, location: location)
+    }
+
+    private static func savedLocation(in folder: URL) -> CLLocation? {
+        // Check if there's location info saved separately
+        let locationFile = folder.appendingPathComponent("scan_location.json")
+        do {
+            let data = try Data(contentsOf: locationFile)
+            guard let locationData = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let latitude = locationData["latitude"] as? Double,
+                  let longitude = locationData["longitude"] as? Double else {
+                return nil
+            }
+
+            let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            let altitude = locationData["altitude"] as? Double ?? 0
+            let horizontalAccuracy = locationData["horizontalAccuracy"] as? Double ?? 0
+            let verticalAccuracy = locationData["verticalAccuracy"] as? Double ?? 0
+            let timestamp = locationData["timestamp"] as? TimeInterval ?? Date().timeIntervalSince1970
+
+            return CLLocation(
+                coordinate: coordinate,
+                altitude: altitude,
+                horizontalAccuracy: horizontalAccuracy,
+                verticalAccuracy: verticalAccuracy,
+                timestamp: Date(timeIntervalSince1970: timestamp)
+            )
+        } catch {
+            return nil
+        }
+    }
+}
+
 struct SessionDetailView: View {
-    @EnvironmentObject var appModel: AppDataModel
+    private struct PhotoSession: Identifiable {
+        let manager: CaptureFolderManager
+        var id: URL { manager.captureFolder }
+    }
+
     @Environment(\.dismiss) private var dismiss
     let captureFolderURL: URL
-    @State private var hasModel: Bool
     let imageCount: Int
     let onModelGenerated: (() -> Void)?
-    
+
+    @State private var detail: SessionDetailData?
     @State private var isReconstructing = false
     @State private var reconstructionProgress: Double = 0.0
     @State private var reconstructionError: String?
     @State private var editDraft: TraceMetadata?
     @State private var showModel = false
-    @State private var modelURL: URL?
     @State private var thumbnailImage: CGImage?
-    @State private var traceMetadata: TraceMetadata?
-    @State private var showEditMetadata = false
-    @State private var isEditingTitle = false
-    @State private var editableTitle = ""
-    @State private var hasAnnotatedImage = false
-    @State private var showFootprintAnnotation = false
-    @State private var selectedImageIndex: Int = 2  // 3枚目をデフォルト（0ベース）
-    @State private var availableImages: [URL] = []
-    
+    @State private var photoSession: PhotoSession?
+    @State private var photoFolderError = false
+
     init(captureFolderURL: URL, imageCount: Int, onModelGenerated: (() -> Void)? = nil) {
         self.captureFolderURL = captureFolderURL
-        self.onModelGenerated = onModelGenerated
-        
-        // Re-check model existence to ensure accuracy
-        let modelsFolder = captureFolderURL.appendingPathComponent("Models")
-        let actualHasModel = Self.hasAnyModel(in: modelsFolder)
-        
-        self._hasModel = State(initialValue: actualHasModel)
         self.imageCount = imageCount
+        self.onModelGenerated = onModelGenerated
     }
-    
-    static func hasAnyModel(in modelsFolder: URL) -> Bool {
-        guard FileManager.default.fileExists(atPath: modelsFolder.path) else {
-            return false
-        }
-        
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(at: modelsFolder, includingPropertiesForKeys: nil)
-            let hasUSDZ = contents.contains { $0.pathExtension.lowercased() == "usdz" }
-            return hasUSDZ
-        } catch {
-            return false
-        }
-    }
-    
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    heroSection
-                    contentSections
+            Group {
+                if let detail, detail.folder == captureFolderURL {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            SessionHeroSection(thumbnailImage: thumbnailImage, hasModel: detail.modelURL != nil,
+                                               isReconstructing: isReconstructing)
+                            contentSections(detail)
+                        }
+                    }
+                } else {
+                    ProgressView("記録を読み込み中…")
                 }
             }
             .navigationTitle("キャプチャ詳細")
@@ -1166,6 +1224,7 @@ struct SessionDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("編集") { beginEditing() }
+                        .disabled(detail?.folder != captureFolderURL || detail?.metadataReadFailed == true)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("閉じる") { dismiss() }
@@ -1177,46 +1236,48 @@ struct SessionDetailView: View {
                     editDraft = nil
                 }, onCancel: { editDraft = nil })
             }
+            .task(id: captureFolderURL) {
+                if detail?.folder != captureFolderURL {
+                    thumbnailImage = nil
+                    let loaded = await SessionDetailData.load(from: captureFolderURL)
+                    guard !Task.isCancelled else { return }
+                    detail = loaded
+                }
+                guard thumbnailImage == nil, let firstImage = detail?.images.first else { return }
+                let thumbnail = await GalleryThumbnailLoader.shared.thumbnail(for: firstImage, maxPixelSize: 1200)
+                guard !Task.isCancelled else { return }
+                thumbnailImage = thumbnail
+            }
         }
     }
-    
-    // MARK: - View Components
-    
-    private var backgroundGradient: some View {
-        LinearGradient(
-            gradient: Gradient(colors: [
-                Color(UIColor.systemBackground),
-                Color(UIColor.systemGray6).opacity(0.3)
-            ]),
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-    
-    private var heroSection: some View {
-        SessionHeroSection(
-            thumbnailImage: thumbnailImage,
-            hasModel: hasModel,
-            isReconstructing: isReconstructing
-        )
-    }
-    
-    private var contentSections: some View {
+
+    private func contentSections(_ detail: SessionDetailData) -> some View {
         VStack(spacing: 24) {
-            if let metadata = traceMetadata {
+            if let metadata = detail.metadata {
                 MetadataCard(metadata: metadata)
                     .padding(.horizontal)
-                if metadata.hasFootprint && !availableImages.isEmpty {
-                    Button("足跡画像を確認") { showFootprintAnnotation = true }
-                        .buttonStyle(.bordered)
+                if metadata.hasFootprint && !detail.images.isEmpty {
+                    Button("足跡画像を確認") {
+                        do {
+                            let manager = try CaptureFolderManager(existingFolder: captureFolderURL)
+                            photoSession = PhotoSession(manager: manager)
+                        } catch {
+                            photoFolderError = true
+                        }
+                    }
+                    .buttonStyle(.bordered)
                 }
+            } else if detail.metadataReadFailed {
+                Label("記録を読み込めませんでした。元のデータを保護するため、編集できません。", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .padding(.horizontal)
             } else {
                 Button("詳細情報を追加") { beginEditing() }
                     .buttonStyle(.bordered)
             }
             if isReconstructing || reconstructionError != nil {
                 StatusCard(
-                    hasModel: hasModel,
+                    hasModel: detail.modelURL != nil,
                     isReconstructing: isReconstructing,
                     reconstructionProgress: reconstructionProgress,
                     reconstructionError: reconstructionError
@@ -1225,133 +1286,34 @@ struct SessionDetailView: View {
             }
 
             ActionButtonsSection(
-                hasModel: hasModel,
+                hasModel: detail.modelURL != nil,
                 isReconstructing: isReconstructing,
-                modelURL: modelURL,
+                modelURL: detail.modelURL,
+                pointCloudType: detail.pointCloudType,
                 captureFolderURL: captureFolderURL,
                 showModel: $showModel,
-                onGenerateModel: {
-                    startReconstruction()
-                }
+                onGenerateModel: startReconstruction
             )
             .padding(.horizontal)
-            
-            // 3. Location Information (位置情報 - 最下部)
-            locationInfoSection
+
+            locationInfoSection(detail.location)
                 .padding(.horizontal)
-            
+
             Spacer(minLength: 20)
         }
-        .onAppear {
-            loadThumbnail()
-            loadMetadata()
-            checkForExistingModel()
-            checkForAnnotatedImage()
-            loadAvailableImages()
-        }
-        .sheet(isPresented: $showFootprintAnnotation) {
-            if let manager = try? CaptureFolderManager(existingFolder: captureFolderURL) {
-                GC_FootprintConfirmationView(
-                    availableImages: availableImages,
-                    initialSelectedIndex: selectedImageIndex,
-                    captureFolderManager: manager,
-                    onDismiss: {
-                        showFootprintAnnotation = false
-                        checkForAnnotatedImage()
-                    }
-                )
-            } else {
-                Text("キャプチャフォルダを開けませんでした")
-            }
-        }
-    }
-    
-    // MARK: - Helper Methods
-    
-    private func loadThumbnail() {
-        guard let imageURL = getFirstImage(from: captureFolderURL) else { return }
-        
-        Task {
-            if let thumbnail = await createThumbnail(url: imageURL) {
-                await MainActor.run {
-                    self.thumbnailImage = thumbnail
-                }
-            }
-        }
-    }
-    
-    private func loadAvailableImages() {
-        let imageFolderURL = captureFolderURL.appendingPathComponent(CaptureFolderManager.imagesFolderName)
-        
-        do {
-            let imageFiles = try FileManager.default.contentsOfDirectory(
-                at: imageFolderURL,
-                includingPropertiesForKeys: nil,
-                options: []
+        .sheet(item: $photoSession) { session in
+            GC_FootprintConfirmationView(
+                availableImages: detail.images,
+                initialSelectedIndex: min(2, max(0, detail.images.count - 1)),
+                captureFolderManager: session.manager,
+                onDismiss: { photoSession = nil }
             )
-            .filter { !$0.hasDirectoryPath }
-            .filter { ["jpg", "jpeg", "heic", "png"].contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            
-            availableImages = imageFiles
-            if selectedImageIndex >= imageFiles.count {
-                selectedImageIndex = max(0, imageFiles.count - 1)
-            }
-        } catch {
-            logger.error("Failed to load available images: \(error)")
-            availableImages = []
+        }
+        .alert("キャプチャフォルダを開けませんでした", isPresented: $photoFolderError) {
+            Button("閉じる", role: .cancel) {}
         }
     }
-    
-    private func getSelectedImage() -> UIImage? {
-        guard selectedImageIndex < availableImages.count else {
-            logger.error("Selected image index out of bounds")
-            return nil
-        }
-        
-        let imageURL = availableImages[selectedImageIndex]
-        
-        guard let imageData = try? Data(contentsOf: imageURL),
-              let image = UIImage(data: imageData) else {
-            logger.error("Failed to load image at index \(selectedImageIndex)")
-            return nil
-        }
-        
-        return image
-    }
-    
-    private func checkForExistingModel() {
-        let modelsFolder = captureFolderURL.appendingPathComponent("Models")
-        
-        guard FileManager.default.fileExists(atPath: modelsFolder.path) else {
-            return
-        }
-        
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(at: modelsFolder, includingPropertiesForKeys: nil)
-            
-            // Look for USDZ files
-            for file in contents {
-                if file.pathExtension.lowercased() == "usdz" {
-                    modelURL = file
-                    break
-                }
-            }
-        } catch {
-            logger.error("Error checking for existing models: \(error)")
-        }
-    }
-    
-    private func checkForAnnotatedImage() {
-        let annotatedImageURL = captureFolderURL.appendingPathComponent("annotated_footprints.jpg")
-        hasAnnotatedImage = FileManager.default.fileExists(atPath: annotatedImageURL.path)
-        logger.log("Annotated image exists: \(hasAnnotatedImage)")
-    }
-    
-    private func getAnnotatedImageURL() -> URL? {
-        return captureFolderURL.appendingPathComponent("annotated_footprints.jpg")
-    }
-    
+
     private func startReconstruction() {
         isReconstructing = true
         reconstructionProgress = 0.0
@@ -1420,8 +1382,7 @@ struct SessionDetailView: View {
                                 case .modelFile:
                                     logger.log("RequestComplete: .modelFile")
                                     await MainActor.run {
-                                        self.modelURL = modelFile
-                                        self.hasModel = true
+                                        self.detail?.modelURL = modelFile
                                         logger.log("Model generated at: \(modelFile.path)")
                                     }
                                 case .pointCloud:
@@ -1431,6 +1392,9 @@ struct SessionDetailView: View {
                                             pointCloud,
                                             to: captureFolderURL.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
                                         )
+                                        if detail?.pointCloudType != .research {
+                                            detail?.pointCloudType = .enhanced
+                                        }
                                         logger.log("Saved \(pointCloud.points.count) reconstructed points")
                                     }
                                 case .modelEntity(_, _), .bounds, .poses:
@@ -1483,12 +1447,13 @@ struct SessionDetailView: View {
     }
     
     private func beginEditing() {
-        if let traceMetadata {
-            editDraft = traceMetadata
+        guard let detail, !detail.metadataReadFailed else { return }
+        if let metadata = detail.metadata {
+            editDraft = metadata
         } else {
-            let (timestamp, location) = getBasicInfo()
+            let timestamp = ISO8601DateFormatter().date(from: String(captureFolderURL.lastPathComponent.prefix(20)))
             editDraft = TraceMetadata(hasFootprint: true, animalType: "", traceType: "足跡",
-                                      location: location, timestamp: timestamp ?? Date())
+                                      location: detail.location, timestamp: timestamp ?? Date())
         }
     }
 
@@ -1498,141 +1463,12 @@ struct SessionDetailView: View {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .prettyPrinted
         try encoder.encode(metadata).write(to: url, options: .atomic)
-        traceMetadata = metadata
+        detail?.metadata = metadata
     }
 
-    private func getFirstImage(from url: URL) -> URL? {
-        let imageFolderURL = url.appendingPathComponent(CaptureFolderManager.imagesFolderName)
-        let imagesURL: URL? = try? FileManager.default.contentsOfDirectory(
-            at: imageFolderURL,
-            includingPropertiesForKeys: nil,
-            options: []
-        )
-        .filter { ["jpg", "jpeg", "png", "heic"].contains($0.pathExtension.lowercased()) }
-        .sorted(by: { $0.path < $1.path })
-        .first
-        return imagesURL
-    }
-    
-    private nonisolated func createThumbnail(url: URL) async -> CGImage? {
-        let options = [
-            kCGImageSourceThumbnailMaxPixelSize: 1200,
-            kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
-            kCGImageSourceCreateThumbnailWithTransform: true
-        ] as CFDictionary
-        
-        guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options) else {
-            return nil
-        }
-        return thumbnail
-    }
-    
-    private func loadMetadata() {
-        let metadataFile = captureFolderURL.appendingPathComponent("metadata.json")
-        
-        guard FileManager.default.fileExists(atPath: metadataFile.path) else {
-            logger.log("No metadata file found at: \(metadataFile.path)")
-            return
-        }
-        
-        do {
-            let data = try Data(contentsOf: metadataFile)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .custom { decoder -> Date in
-                let c = try decoder.singleValueContainer()
-                // 1) ISO-8601 文字列
-                if let str = try? c.decode(String.self),
-                   let d  = ISO8601DateFormatter().date(from: str) {
-                   return d
-                 }
-                 // 2) Unix 秒(Double)
-                 if let secs = try? c.decode(Double.self) {
-                     return Date(timeIntervalSince1970: secs)
-                 }
-                 throw DecodingError.dataCorruptedError(
-                     in: c, debugDescription: "Unsupported date format")
-            }
-            let metadata = try decoder.decode(TraceMetadata.self, from: data)
-            self.traceMetadata = metadata
-            logger.log("Loaded metadata: \(metadata.animalType) - \(metadata.traceType)")
-        } catch {
-            logger.error("Failed to load metadata: \(error)")
-        }
-    }
-    
-    private func getBasicInfo() -> (timestamp: Date?, location: CLLocation?) {
-        // Try to get info from metadata first
-        if let metadata = traceMetadata {
-            return (metadata.timestamp, metadata.location)
-        }
-        
-        // Fallback to folder creation date and check for location
-        let timestamp = getFolderCreationDate()
-        let location = getLocationFromFolder()
-        
-        return (timestamp, location)
-    }
-    
-    private func getFolderCreationDate() -> Date? {
-        let formatter = ISO8601DateFormatter()
-        return formatter.date(from: String(captureFolderURL.lastPathComponent.prefix(20)))
-    }
-    
-    private func getLocationFromFolder() -> CLLocation? {
-        // Check if there's location info saved separately
-        let locationFile = captureFolderURL.appendingPathComponent("scan_location.json")
-        guard FileManager.default.fileExists(atPath: locationFile.path) else {
-            return nil
-        }
-        
-        do {
-            let data = try Data(contentsOf: locationFile)
-            guard let locationData = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let latitude = locationData["latitude"] as? Double,
-                  let longitude = locationData["longitude"] as? Double else {
-                return nil
-            }
-            
-            let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-            let altitude = locationData["altitude"] as? Double ?? 0
-            let horizontalAccuracy = locationData["horizontalAccuracy"] as? Double ?? 0
-            let verticalAccuracy = locationData["verticalAccuracy"] as? Double ?? 0
-            let timestamp = locationData["timestamp"] as? TimeInterval ?? Date().timeIntervalSince1970
-            
-            return CLLocation(
-                coordinate: coordinate,
-                altitude: altitude,
-                horizontalAccuracy: horizontalAccuracy,
-                verticalAccuracy: verticalAccuracy,
-                timestamp: Date(timeIntervalSince1970: timestamp)
-            )
-        } catch {
-            return nil
-        }
-    }
-    
-    private enum CaptureMode {
-        case object
-        case area
-    }
-    
-    private func readSavedCaptureMode() -> CaptureMode {
-        let captureModeFile = captureFolderURL.appendingPathComponent("capture_mode.txt")
-        
-        if let savedModeString = try? String(contentsOf: captureModeFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) {
-            if savedModeString == "area" {
-                return .area
-            }
-        }
-        
-        // Default to object mode if no file exists or can't be read
-        return .object
-    }
-    
     // MARK: - Location Info Section
     
-    private var locationInfoSection: some View {
+    private func locationInfoSection(_ location: CLLocation?) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("位置情報", systemImage: "location.fill")
@@ -1645,8 +1481,6 @@ struct SessionDetailView: View {
                 Spacer()
             }
             
-            // Try to get location from metadata first, then from saved location
-            let (_, location) = getBasicInfo()
             if let location = location {
                 VStack(alignment: .leading, spacing: 12) {
                     // Coordinates Info

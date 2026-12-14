@@ -12,7 +12,7 @@ struct MetadataCard: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metadata.hasFootprint ? (metadata.animalType.isEmpty ? "動物未記録" : metadata.animalType) : "調査地点").font(.headline).fontWeight(.semibold).foregroundColor(Color(UIColor.label))
-                    Text(formatTimestamp(metadata.timestamp)).font(.subheadline).foregroundColor(Color(UIColor.systemGray))
+                    Text(Self.timestamp.string(from: metadata.timestamp)).font(.subheadline).foregroundColor(Color(UIColor.systemGray))
                 }
                 Spacer()
             }
@@ -61,12 +61,12 @@ struct MetadataCard: View {
         return value
     }
 
-    private func formatTimestamp(_ date: Date) -> String {
+    private static let timestamp: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         formatter.locale = Locale(identifier: "ja_JP")
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
 }
 

@@ -48,17 +48,24 @@ struct TraceMetadata: Codable, Identifiable {
         // Decode explicit formats rather than accepting Date's default 2001 epoch
         // for a Unix timestamp, which silently shifts the recorded date.
         if let timestampString = try? container.decode(String.self, forKey: .timestamp) {
-            let formatter = ISO8601DateFormatter()
-            if let date = formatter.date(from: timestampString) {
+            // The app writes canonical UTC timestamps. Keep the legacy parser for
+            // offsets and fractional seconds, and reject lenient date rollovers.
+            if let date = try? Date.ISO8601FormatStyle().parse(timestampString),
+               date.ISO8601Format() == timestampString {
                 timestamp = date
             } else {
-                formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                guard let date = formatter.date(from: timestampString) else {
-                    throw DecodingError.dataCorruptedError(
-                        forKey: .timestamp, in: container, debugDescription: "Invalid ISO 8601 timestamp"
-                    )
+                let formatter = ISO8601DateFormatter()
+                if let date = formatter.date(from: timestampString) {
+                    timestamp = date
+                } else {
+                    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                    guard let date = formatter.date(from: timestampString) else {
+                        throw DecodingError.dataCorruptedError(
+                            forKey: .timestamp, in: container, debugDescription: "Invalid ISO 8601 timestamp"
+                        )
+                    }
+                    timestamp = date
                 }
-                timestamp = date
             }
         } else if let rawTimestamp = try? container.decode(Double.self, forKey: .timestamp) {
             timestamp = rawTimestamp >= 1_000_000_000

@@ -5,21 +5,11 @@ struct ActionButtonsSection: View {
     let hasModel: Bool
     let isReconstructing: Bool
     let modelURL: URL?
+    let pointCloudType: PointCloudType?
     let captureFolderURL: URL
     @Binding var showModel: Bool
     let onGenerateModel: () -> Void
-    @EnvironmentObject var appModel: AppDataModel
     @State private var showPointCloud = false
-    @State private var selectedPointCloudType: PointCloudType = .enhanced
-
-    private var objectCaptureSession: ObjectCaptureSession? {
-        return appModel.objectCaptureSession
-    }
-
-    private func showPointCloudComparison(type: PointCloudType) {
-        selectedPointCloudType = type
-        showPointCloud = true
-    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -39,9 +29,8 @@ struct ActionButtonsSection: View {
                 .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
                 .disabled(modelURL == nil)
 
-                if hasPointCloud() {
-                    let bestType = getBestAvailablePointCloudType()
-                    Button { showPointCloudComparison(type: bestType) } label: {
+                if pointCloudType != nil {
+                    Button { showPointCloud = true } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "cube.transparent.fill").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
                             Text("点群データを表示").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
@@ -112,9 +101,9 @@ struct ActionButtonsSection: View {
             }
         }
         .sheet(isPresented: $showPointCloud) {
-            if hasPointCloud() {
+            if let pointCloudType {
                 NavigationView {
-                    SimplePointCloudView(captureFolderURL: captureFolderURL, pointCloudType: selectedPointCloudType)
+                    SimplePointCloudView(captureFolderURL: captureFolderURL, pointCloudType: pointCloudType)
                         .navigationTitle("点群データ")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -128,32 +117,4 @@ struct ActionButtonsSection: View {
             }
         }
     }
-
-    // MARK: - Helpers
-    private func hasPointCloud() -> Bool {
-        for type in PointCloudType.allCases {
-            let url = captureFolderURL.appendingPathComponent(type.rawValue)
-            if FileManager.default.fileExists(atPath: url.path) { return true }
-        }
-        return false
-    }
-
-    private func getAvailablePointCloudTypes() -> [PointCloudType] {
-        PointCloudType.allCases.filter { type in
-            FileManager.default.fileExists(atPath: captureFolderURL.appendingPathComponent(type.rawValue).path)
-        }
-    }
-
-    private func getBestAvailablePointCloudType() -> PointCloudType {
-        let available = getAvailablePointCloudTypes()
-        for type in [.research, .enhanced, .standard, .traditional] as [PointCloudType] {
-            if available.contains(type) { return type }
-        }
-        return available.first ?? .enhanced
-    }
-
-    private func getPointCloudURL(type: PointCloudType = .enhanced) -> URL {
-        captureFolderURL.appendingPathComponent(type.rawValue)
-    }
-
 }
