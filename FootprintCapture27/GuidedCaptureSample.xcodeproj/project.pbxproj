@@ -65,6 +65,9 @@
 		E827F3062E791FCE007BE865 /* TopOverlayActionBarLeft.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F42E791FCE007BE865 /* TopOverlayActionBarLeft.swift */; };
 		E827F3072E791FCE007BE865 /* PointCloudDataView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E62E791FCE007BE865 /* PointCloudDataView.swift */; };
 		E827F3082E791FCE007BE865 /* StatusCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F22E791FCE007BE865 /* StatusCard.swift */; };
+		DA9900100026112000000014 /* DetailReconstruction.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000015 /* DetailReconstruction.swift */; };
+		DA9900100026112000000012 /* SessionDetailData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000013 /* SessionDetailData.swift */; };
+		DA9900100026112000000010 /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000011 /* SessionDetailView.swift */; };
 		E827F3092E791FCE007BE865 /* MetadataRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2EF2E791FCE007BE865 /* MetadataRow.swift */; };
 		E827F30A2E791FCE007BE865 /* LocationInfoRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2FE2E791FCE007BE865 /* LocationInfoRow.swift */; };
 		E827F30B2E791FCE007BE865 /* AnnotationControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F72E791FCE007BE865 /* AnnotationControlPanel.swift */; };
@@ -72,6 +75,7 @@
 		E827F30D2E791FCE007BE865 /* BatchProcessingStatusBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2FA2E791FCE007BE865 /* BatchProcessingStatusBanner.swift */; };
 		E827F30E2E791FCE007BE865 /* AnnotationMarkersOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F82E791FCE007BE865 /* AnnotationMarkersOverlay.swift */; };
 		E827F30F2E791FCE007BE865 /* SimplePointCloudView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E82E791FCE007BE865 /* SimplePointCloudView.swift */; };
+		DA9900100026112000000016 /* PointCloudType.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000017 /* PointCloudType.swift */; };
 		E827F3102E791FCE007BE865 /* InlineEditableMetadataCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2EB2E791FCE007BE865 /* InlineEditableMetadataCard.swift */; };
 		E827F3112E791FCE007BE865 /* PointCloudViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E72E791FCE007BE865 /* PointCloudViewerView.swift */; };
 		E827F3122E791FCE007BE865 /* AnnotationToolbarContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F92E791FCE007BE865 /* AnnotationToolbarContent.swift */; };
@@ -168,6 +172,7 @@
 		E827F2E62E791FCE007BE865 /* PointCloudDataView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudDataView.swift; sourceTree = "<group>"; };
 		E827F2E72E791FCE007BE865 /* PointCloudViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudViewerView.swift; sourceTree = "<group>"; };
 		E827F2E82E791FCE007BE865 /* SimplePointCloudView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimplePointCloudView.swift; sourceTree = "<group>"; };
+		DA9900100026112000000017 /* PointCloudType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudType.swift; sourceTree = "<group>"; };
 		E827F2EA2E791FCE007BE865 /* ActionButtonsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionButtonsSection.swift; sourceTree = "<group>"; };
 		E827F2EB2E791FCE007BE865 /* InlineEditableMetadataCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineEditableMetadataCard.swift; sourceTree = "<group>"; };
 		E827F2EC2E791FCE007BE865 /* LocationMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationMapView.swift; sourceTree = "<group>"; };
@@ -177,6 +182,9 @@
 		E827F2F02E791FCE007BE865 /* SessionHeroSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHeroSection.swift; sourceTree = "<group>"; };
 		E827F2F12E791FCE007BE865 /* StatusBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBadge.swift; sourceTree = "<group>"; };
 		E827F2F22E791FCE007BE865 /* StatusCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusCard.swift; sourceTree = "<group>"; };
+		DA9900100026112000000015 /* DetailReconstruction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailReconstruction.swift; sourceTree = "<group>"; };
+		DA9900100026112000000013 /* SessionDetailData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailData.swift; sourceTree = "<group>"; };
+		DA9900100026112000000011 /* SessionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailView.swift; sourceTree = "<group>"; };
 		E827F2F42E791FCE007BE865 /* TopOverlayActionBarLeft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopOverlayActionBarLeft.swift; sourceTree = "<group>"; };
 		E827F2F62E791FCE007BE865 /* AnnotationBackgroundImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationBackgroundImage.swift; sourceTree = "<group>"; };
 		E827F2F72E791FCE007BE865 /* AnnotationControlPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationControlPanel.swift; sourceTree = "<group>"; };
@@ -405,6 +413,7 @@
 				E827F2E62E791FCE007BE865 /* PointCloudDataView.swift */,
 				E827F2E72E791FCE007BE865 /* PointCloudViewerView.swift */,
 				E827F2E82E791FCE007BE865 /* SimplePointCloudView.swift */,
+				DA9900100026112000000017 /* PointCloudType.swift */,
 			);
 			path = PointCloud;
 			sourceTree = "<group>";
@@ -421,6 +430,9 @@
 				E827F2F02E791FCE007BE865 /* SessionHeroSection.swift */,
 				E827F2F12E791FCE007BE865 /* StatusBadge.swift */,
 				E827F2F22E791FCE007BE865 /* StatusCard.swift */,
+				DA9900100026112000000015 /* DetailReconstruction.swift */,
+				DA9900100026112000000013 /* SessionDetailData.swift */,
+				DA9900100026112000000011 /* SessionDetailView.swift */,
 			);
 			path = SessionDetail;
 			sourceTree = "<group>";
@@ -596,6 +608,9 @@
 				E827F3062E791FCE007BE865 /* TopOverlayActionBarLeft.swift in Sources */,
 				E827F3072E791FCE007BE865 /* PointCloudDataView.swift in Sources */,
 				E827F3082E791FCE007BE865 /* StatusCard.swift in Sources */,
+				DA9900100026112000000014 /* DetailReconstruction.swift in Sources */,
+				DA9900100026112000000012 /* SessionDetailData.swift in Sources */,
+				DA9900100026112000000010 /* SessionDetailView.swift in Sources */,
 				E827F3092E791FCE007BE865 /* MetadataRow.swift in Sources */,
 				E827F30A2E791FCE007BE865 /* LocationInfoRow.swift in Sources */,
 				E827F30B2E791FCE007BE865 /* AnnotationControlPanel.swift in Sources */,
@@ -603,6 +618,7 @@
 				E827F30D2E791FCE007BE865 /* BatchProcessingStatusBanner.swift in Sources */,
 				E827F30E2E791FCE007BE865 /* AnnotationMarkersOverlay.swift in Sources */,
 				E827F30F2E791FCE007BE865 /* SimplePointCloudView.swift in Sources */,
+				DA9900100026112000000016 /* PointCloudType.swift in Sources */,
 				E827F3102E791FCE007BE865 /* InlineEditableMetadataCard.swift in Sources */,
 				E827F3112E791FCE007BE865 /* PointCloudViewerView.swift in Sources */,
 				E827F3122E791FCE007BE865 /* AnnotationToolbarContent.swift in Sources */,
