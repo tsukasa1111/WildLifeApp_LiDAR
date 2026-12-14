@@ -196,6 +196,11 @@ struct GC_FootprintConfirmationView: View {
     private func reloadMarkup() {
         let metadata = captureFolderManager.loadAnnotationMetadata()
         // Legacy recordings without a source name belong to the initial photo.
+        guard metadata != nil || !captureFolderManager.hasAnnotationMetadata() else {
+            markedSourceName = nil
+            showOriginal = true
+            return
+        }
         markedSourceName = captureFolderManager.hasAnnotatedImage() && metadata?.annotations.isEmpty != true
             ? metadata?.sourceImageName ?? initialImageName : nil
         showOriginal = false

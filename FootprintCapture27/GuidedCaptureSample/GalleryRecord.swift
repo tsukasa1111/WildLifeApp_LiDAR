@@ -167,7 +167,9 @@ final class GalleryLibrary {
     func refresh(_ folder: URL) async {
         let updated = await reader.record(in: folder)
         guard !Task.isCancelled else { return }
-        records.removeAll { $0.id == folder }
+        // The file manager can return /private/var for a folder originally created
+        // under /var. A capture has one unique directory name within Documents.
+        records.removeAll { $0.id.lastPathComponent == folder.lastPathComponent }
         if let updated { records.append(updated) }
         matches = query.results(in: records)
     }
