@@ -9,92 +9,55 @@ struct ActionButtonsSection: View {
     let captureFolderURL: URL
     @Binding var showModel: Bool
     let onGenerateModel: () -> Void
+    let isCancelling: Bool
+    let onCancel: () -> Void
     @State private var showPointCloud = false
 
     var body: some View {
         VStack(spacing: 12) {
-            if hasModel && !isReconstructing {
-                Button {
-                    if modelURL != nil { showModel = true }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "cube.fill").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                        Text("3Dモデルを表示").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
+            if isReconstructing {
+                Button(role: .destructive, action: onCancel) {
+                    Label(isCancelling ? "中止しています…" : "生成を中止", systemImage: "stop.circle")
+                        .frame(maxWidth: .infinity)
                 }
-                .background(Color.blue)
-                .cornerRadius(12)
-                .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
-                .disabled(modelURL == nil)
+                .buttonStyle(.bordered)
+                .disabled(isCancelling)
+            } else {
+                if hasModel {
+                    Button { showModel = true } label: {
+                        Label("3Dモデルを表示", systemImage: "cube.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(modelURL == nil)
+                } else {
+                    Button(action: onGenerateModel) {
+                        Label("3Dモデルを生成", systemImage: "plus.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
 
                 if pointCloudType != nil {
                     Button { showPointCloud = true } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "cube.transparent.fill").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                            Text("点群データを表示").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
+                        Label("点群データを表示", systemImage: "cube.transparent.fill")
+                            .frame(maxWidth: .infinity)
                     }
-                    .background(Color.orange)
-                    .cornerRadius(12)
-                    .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
+                    .buttonStyle(.bordered)
                 }
 
                 ShareLink(item: captureFolderURL) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                        Text("すべてのファイルを共有").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                }
-                .background(Color.green)
-                .cornerRadius(12)
-                .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
-            } else if !isReconstructing {
-                Button { onGenerateModel() } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "plus.circle.fill").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                        Text("3Dモデルを生成").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                }
-                .background(Color.blue)
-                .cornerRadius(12)
-                .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
-
-                ShareLink(item: captureFolderURL) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                        Text("キャプチャを共有").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                }
-                .background(Color.green)
-                .cornerRadius(12)
-                .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
-            } else {
-                VStack(spacing: 12) {
-                    Button(action: {}) {
-                        HStack(spacing: 12) {
-                            ProgressView().progressViewStyle(CircularProgressViewStyle(tint: .white)).scaleEffect(0.8)
-                            Text("処理中...").font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
-                        }
+                    Label(hasModel ? "すべてのファイルを共有" : "キャプチャを共有", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                    }
-                    .background(Color.gray)
-                    .cornerRadius(12)
-                    .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
-                    .disabled(true)
                 }
+                .buttonStyle(.bordered)
+                Text("共有するファイルには、撮影地点やメモ、写真の位置情報が含まれる場合があります。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .controlSize(.large)
         .sheet(isPresented: $showModel) {
             if let modelURL = modelURL {
                 ModelView(modelFile: modelURL) { showModel = false }
@@ -102,7 +65,7 @@ struct ActionButtonsSection: View {
         }
         .sheet(isPresented: $showPointCloud) {
             if let pointCloudType {
-                NavigationView {
+                NavigationStack {
                     SimplePointCloudView(captureFolderURL: captureFolderURL, pointCloudType: pointCloudType)
                         .navigationTitle("点群データ")
                         .navigationBarTitleDisplayMode(.inline)

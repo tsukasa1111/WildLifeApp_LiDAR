@@ -1139,9 +1139,11 @@ private struct SessionDetailData {
 
         let priority: [PointCloudType] = [.research, .enhanced, .standard, .traditional]
         let pointCloudType = priority.first {
-            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.rawValue).path)
+            let file = folder.appendingPathComponent($0.rawValue)
+            return (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
         }
-        let location = metadata == nil ? savedLocation(in: folder) : metadata?.location
+        let sourceLocation = metadata == nil ? savedLocation(in: folder) : metadata?.location
+        let location = sourceLocation.flatMap { CLLocationCoordinate2DIsValid($0.coordinate) ? $0 : nil }
         return Self(folder: folder, images: images, modelURL: GalleryRecord.modelURL(in: folder),
                     pointCloudType: pointCloudType, metadata: metadata,
                     metadataReadFailed: metadataReadFailed, location: location)
@@ -1159,6 +1161,7 @@ private struct SessionDetailData {
             }
 
             let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            guard CLLocationCoordinate2DIsValid(coordinate) else { return nil }
             let altitude = locationData["altitude"] as? Double ?? 0
             let horizontalAccuracy = locationData["horizontalAccuracy"] as? Double ?? 0
             let verticalAccuracy = locationData["verticalAccuracy"] as? Double ?? 0
@@ -1177,6 +1180,153 @@ private struct SessionDetailData {
     }
 }
 
+/// Keep a session alive until RealityKit acknowledges completion or cancellation.
+/// A second window cannot start another writer for this capture in the meantime.
+@MainActor
+private final class DetailReconstruction: ObservableObject {
+    private static var activeFolders = Set<URL>()
+    @Published private(set) var isRunning = false
+    @Published private(set) var isCancelling = false
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var errorMessage: String?
+    private var session: PhotogrammetrySession?
+
+    func start(in folder: URL, onSuccess: @escaping (URL) -> Void) {
+        guard !isRunning else { return }
+        let key = folder.resolvingSymlinksInPath()
+        guard Self.activeFolders.insert(key).inserted else {
+            errorMessage = "この記録ではすでに3Dモデルを生成しています。"
+            return
+        }
+
+        isRunning = true
+        isCancelling = false
+        progress = 0
+        errorMessage = nil
+
+        Task {
+            defer {
+                session = nil
+                isRunning = false
+                isCancelling = false
+                Self.activeFolders.remove(key)
+            }
+            do {
+                guard !isCancelling else { return }
+                if let existing = GalleryRecord.modelURL(in: folder) {
+                    onSuccess(existing)
+                    return
+                }
+                let result = try await reconstruct(in: folder)
+                progress = 1
+                onSuccess(result)
+            } catch is CancellationError {
+                // Discard only the temporary output. The user can retry immediately.
+            } catch {
+                if !isCancelling {
+                    errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        guard isRunning, !isCancelling else { return }
+        isCancelling = true
+        session?.cancel()
+    }
+
+    private func reconstruct(in folder: URL) async throws -> URL {
+        let files = FileManager.default
+        let staging = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: staging) }
+
+        let model = staging.appendingPathComponent("model-mobile.usdz")
+        let cloud = staging.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
+        let savedCloud = folder.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
+        let needsCloud = !files.fileExists(atPath: savedCloud.path)
+        let checkpoint = folder.appendingPathComponent("Checkpoint", isDirectory: true)
+        try files.createDirectory(at: checkpoint, withIntermediateDirectories: true)
+        var configuration = PhotogrammetrySession.Configuration()
+        configuration.isObjectMaskingEnabled = false
+        configuration.sampleOrdering = .unordered
+        configuration.featureSensitivity = .high
+        configuration.checkpointDirectory = checkpoint
+
+        let worker = try PhotogrammetrySession(
+            input: folder.appendingPathComponent(CaptureFolderManager.imagesFolderName),
+            configuration: configuration
+        )
+        session = worker
+        var requests: [PhotogrammetrySession.Request] = [.modelFile(url: model)]
+        if needsCloud { requests.insert(.pointCloud, at: 0) }
+        try worker.process(requests: requests)
+
+        var finished = false
+        var failure: Error?
+        for await output in UntilProcessingCompleteFilter(input: worker.outputs) {
+            // A request error is not a terminal session event. Drain the stream
+            // before releasing the folder or allowing another attempt.
+            guard !isCancelling, failure == nil else { continue }
+            switch output {
+            case .requestProgress(let request, fractionComplete: let fraction):
+                if case .modelFile = request, fraction.isFinite {
+                    progress = min(1, max(0, fraction))
+                }
+            case .requestComplete(.pointCloud, .pointCloud(let points)):
+                do {
+                    try await Self.saveCloud(points, to: cloud)
+                } catch {
+                    failure = error
+                    worker.cancel()
+                }
+            case .requestError(_, let error):
+                failure = error
+                worker.cancel()
+            case .processingComplete:
+                finished = true
+            case .processingCancelled:
+                throw CancellationError()
+            default:
+                break
+            }
+        }
+
+        guard !isCancelling else { throw CancellationError() }
+        if let failure { throw failure }
+        guard finished else { throw CocoaError(.fileWriteUnknown) }
+        return try publish(model: model, cloud: needsCloud ? cloud : nil, in: folder)
+    }
+
+    private nonisolated static func saveCloud(_ points: PhotogrammetrySession.PointCloud, to url: URL) async throws {
+        try PointCloudStorage.save(points, to: url)
+    }
+
+    /// Only move complete outputs. moveItem refuses to overwrite existing files.
+    private func publish(model: URL, cloud: URL?, in folder: URL) throws -> URL {
+        let files = FileManager.default
+        for url in [model, cloud].compactMap({ $0 }) {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true, (values.fileSize ?? 0) > 0 else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        let models = folder.appendingPathComponent("Models", isDirectory: true)
+        try files.createDirectory(at: models, withIntermediateDirectories: true)
+        let destination = models.appendingPathComponent(model.lastPathComponent)
+        let cloudDestination = folder.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
+        if let cloud { try files.moveItem(at: cloud, to: cloudDestination) }
+        do {
+            try files.moveItem(at: model, to: destination)
+        } catch {
+            if let cloud { try? files.moveItem(at: cloudDestination, to: cloud) }
+            throw error
+        }
+        return destination
+    }
+}
+
 struct SessionDetailView: View {
     private struct PhotoSession: Identifiable {
         let manager: CaptureFolderManager
@@ -1189,9 +1339,7 @@ struct SessionDetailView: View {
     let onModelGenerated: (() -> Void)?
 
     @State private var detail: SessionDetailData?
-    @State private var isReconstructing = false
-    @State private var reconstructionProgress: Double = 0.0
-    @State private var reconstructionError: String?
+    @StateObject private var reconstruction = DetailReconstruction()
     @State private var editDraft: TraceMetadata?
     @State private var showModel = false
     @State private var thumbnailImage: CGImage?
@@ -1211,7 +1359,7 @@ struct SessionDetailView: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             SessionHeroSection(thumbnailImage: thumbnailImage, hasModel: detail.modelURL != nil,
-                                               isReconstructing: isReconstructing)
+                                               isReconstructing: reconstruction.isRunning)
                             contentSections(detail)
                         }
                     }
@@ -1224,10 +1372,11 @@ struct SessionDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("編集") { beginEditing() }
-                        .disabled(detail?.folder != captureFolderURL || detail?.metadataReadFailed == true)
+                        .disabled(reconstruction.isRunning || detail?.folder != captureFolderURL || detail?.metadataReadFailed == true)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("閉じる") { dismiss() }
+                        .disabled(reconstruction.isRunning)
                 }
             }
             .sheet(item: $editDraft) { draft in
@@ -1249,6 +1398,8 @@ struct SessionDetailView: View {
                 thumbnailImage = thumbnail
             }
         }
+        .interactiveDismissDisabled(reconstruction.isRunning)
+        .onDisappear { reconstruction.cancel() }
     }
 
     private func contentSections(_ detail: SessionDetailData) -> some View {
@@ -1266,6 +1417,7 @@ struct SessionDetailView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .disabled(reconstruction.isRunning)
                 }
             } else if detail.metadataReadFailed {
                 Label("記録を読み込めませんでした。元のデータを保護するため、編集できません。", systemImage: "exclamationmark.triangle")
@@ -1274,25 +1426,29 @@ struct SessionDetailView: View {
             } else {
                 Button("詳細情報を追加") { beginEditing() }
                     .buttonStyle(.bordered)
+                    .disabled(reconstruction.isRunning)
             }
-            if isReconstructing || reconstructionError != nil {
+            if reconstruction.isRunning || reconstruction.errorMessage != nil {
                 StatusCard(
                     hasModel: detail.modelURL != nil,
-                    isReconstructing: isReconstructing,
-                    reconstructionProgress: reconstructionProgress,
-                    reconstructionError: reconstructionError
+                    isReconstructing: reconstruction.isRunning,
+                    isCancelling: reconstruction.isCancelling,
+                    reconstructionProgress: reconstruction.progress,
+                    reconstructionError: reconstruction.errorMessage
                 )
                 .padding(.horizontal)
             }
 
             ActionButtonsSection(
                 hasModel: detail.modelURL != nil,
-                isReconstructing: isReconstructing,
+                isReconstructing: reconstruction.isRunning,
                 modelURL: detail.modelURL,
                 pointCloudType: detail.pointCloudType,
                 captureFolderURL: captureFolderURL,
                 showModel: $showModel,
-                onGenerateModel: startReconstruction
+                onGenerateModel: startReconstruction,
+                isCancelling: reconstruction.isCancelling,
+                onCancel: reconstruction.cancel
             )
             .padding(.horizontal)
 
@@ -1315,137 +1471,17 @@ struct SessionDetailView: View {
     }
 
     private func startReconstruction() {
-        isReconstructing = true
-        reconstructionProgress = 0.0
-        reconstructionError = nil
-        
-        Task {
-            do {
-                // 🚀 研究グレード超高密度点群生成設定 - 最高品質モード
-                var configuration = PhotogrammetrySession.Configuration()
-                
-                // 🎯 動作確認済みの安定設定（キャプチャ一覧から）
-                configuration.isObjectMaskingEnabled = false
-                configuration.sampleOrdering = .unordered
-                configuration.featureSensitivity = .high
-                // Note: sampleOverlap not available in current iOS version
-                
-                // 🔬 詳細レベル設定 - 最大密度
-                configuration.checkpointDirectory = captureFolderURL.appendingPathComponent("Checkpoint")
-                
-                print("🚀 STABLE Configuration:")
-                print("  - Feature Sensitivity: HIGH")
-                print("  - Sample Ordering: UNORDERED (proven stable)")
-                print("  - Object Masking: DISABLED")
-                print("  - Checkpoint: ENABLED")
-                
-                logger.log("🚀 MAXIMUM QUALITY MODE: Ultra-high density point cloud generation (from capture list)")
-                logger.log("📊 Target: 100K+ points for exceptional detail")
-                
-                let photogrammetrySession = try PhotogrammetrySession(
-                    input: captureFolderURL.appendingPathComponent(CaptureFolderManager.imagesFolderName),
-                    configuration: configuration
-                )
-                
-                // Create models directory
-                let modelsFolder = captureFolderURL.appendingPathComponent("Models")
-                try FileManager.default.createDirectory(at: modelsFolder, withIntermediateDirectories: true)
-                
-                // Set up output files - 撮影後と同じファイル名
-                let modelFile = modelsFolder.appendingPathComponent("model-mobile.usdz")
-                
-                // 撮影後と同じリクエスト作成
-                let pointCloudRequest = PhotogrammetrySession.Request.pointCloud
-                let modelRequest = PhotogrammetrySession.Request.modelFile(url: modelFile)
-                
-                // 撮影後と同じ順序で処理
-                try photogrammetrySession.process(requests: [pointCloudRequest, modelRequest])
-                
-                // Handle outputs - 撮影後と同じ処理
-                var hasReconstructionError = false
-                let outputs = UntilProcessingCompleteFilter(input: photogrammetrySession.outputs)
-                for await output in outputs {
-                    switch output {
-                        case .inputComplete:
-                            break
-                        case .requestProgress(let request, fractionComplete: let fractionComplete):
-                            if case .modelFile = request {
-                                await MainActor.run {
-                                    self.reconstructionProgress = fractionComplete
-                                }
-                            }
-                        case .requestProgressInfo(_, _):
-                            // プログレス詳細情報は無視（シンプルに）
-                            break
-                        case .requestComplete(let request, let result):
-                            switch request {
-                                case .modelFile:
-                                    logger.log("RequestComplete: .modelFile")
-                                    await MainActor.run {
-                                        self.detail?.modelURL = modelFile
-                                        logger.log("Model generated at: \(modelFile.path)")
-                                    }
-                                case .pointCloud:
-                                    logger.log("RequestComplete: .pointCloud")
-                                    if case .pointCloud(let pointCloud) = result {
-                                        try PointCloudStorage.save(
-                                            pointCloud,
-                                            to: captureFolderURL.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
-                                        )
-                                        if detail?.pointCloudType != .research {
-                                            detail?.pointCloudType = .enhanced
-                                        }
-                                        logger.log("Saved \(pointCloud.points.count) reconstructed points")
-                                    }
-                                case .modelEntity(_, _), .bounds, .poses:
-                                    // Not supported yet
-                                    break
-                                @unknown default:
-                                    logger.warning("Received an output for an unknown request: \(String(describing: request))")
-                            }
-                        case .requestError(_, let requestError):
-                            hasReconstructionError = true
-                            await MainActor.run {
-                                self.isReconstructing = false
-                                let detailedError = "3Dモデル生成エラー: \(requestError.localizedDescription)\n\n考えられる原因:\n• 画像品質が不十分\n• 画像数が少ない(推奨: 50+枚)\n• 重複度が低い\n• 照明条件が悪い"
-                                self.reconstructionError = detailedError
-                                logger.error("Request failed: \(requestError)")
-                                logger.error("Detailed error info: \(requestError)")
-                            }
-                        case .processingComplete:
-                            await MainActor.run {
-                                self.isReconstructing = false
-                                if !hasReconstructionError && FileManager.default.fileExists(atPath: modelFile.path) {
-                                    self.reconstructionProgress = 1.0
-                                    onModelGenerated?()
-                                } else if !hasReconstructionError {
-                                    self.reconstructionError = "3Dモデルの出力ファイルが見つかりません"
-                                }
-                            }
-                        case .processingCancelled:
-                            await MainActor.run {
-                                self.isReconstructing = false
-                                self.reconstructionError = "処理がキャンセルされました"
-                            }
-                        case .invalidSample(id: _, reason: _), .skippedSample(id: _), .automaticDownsampling:
-                            continue
-                        case .stitchingIncomplete:
-                            logger.log("stitchingIncomplete")
-                        @unknown default:
-                            logger.warning("Received an unknown output: \(String(describing: output))")
-                    }
-                }
-                
-            } catch {
-                await MainActor.run {
-                    self.isReconstructing = false
-                    self.reconstructionError = error.localizedDescription
-                    logger.error("Reconstruction failed: \(error)")
-                }
+        guard detail?.folder == captureFolderURL, detail?.modelURL == nil else { return }
+        reconstruction.start(in: captureFolderURL) { modelURL in
+            self.detail?.modelURL = modelURL
+            let cloudURL = captureFolderURL.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
+            if self.detail?.pointCloudType != .research, FileManager.default.fileExists(atPath: cloudURL.path) {
+                self.detail?.pointCloudType = .enhanced
             }
+            onModelGenerated?()
         }
     }
-    
+
     private func beginEditing() {
         guard let detail, !detail.metadataReadFailed else { return }
         if let metadata = detail.metadata {
@@ -1507,7 +1543,7 @@ struct SessionDetailView: View {
                             Spacer()
                         }
                         
-                        if location.horizontalAccuracy >= 0 {
+                        if location.horizontalAccuracy >= 0, location.horizontalAccuracy < Double(Int.max) {
                             HStack {
                                 Text("精度:")
                                     .font(.caption)
