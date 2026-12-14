@@ -4,103 +4,86 @@ struct SimplePointCloudView: View {
     let captureFolderURL: URL
     let pointCloudType: PointCloudType
 
-    @State private var pointCloudData: String = ""
-    @State private var pointCount: Int = 0
-    @State private var fileSize: Int64 = 0
-    @State private var isLoading = true
-    @State private var pointCloudPoints: [SIMD3<Float>] = []
-    @State private var pointCloudColors: [SIMD3<Float>] = []
-    @State private var showDetails = false
+    private struct Request: Hashable {
+        let url: URL
+        let attempt: Int
+    }
+
+    @State private var attempt = 0
+    @State private var loadedRequest: Request?
+    @State private var preview: PointCloudPreview?
+    @State private var errorMessage: String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            if isLoading {
-                ProgressView("点群データを読み込み中...")
+        let request = Request(url: captureFolderURL.appendingPathComponent(pointCloudType.rawValue), attempt: attempt)
+        Group {
+            if loadedRequest != request {
+                ProgressView("点群データを読み込み中…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            } else if let preview {
                 VStack(spacing: 12) {
-                    Text("総点数: \(formatNumber(pointCount))点").font(.title2).fontWeight(.bold)
-                    Text("ファイルサイズ: \(formatFileSize(fileSize))").font(.subheadline).foregroundColor(.secondary)
-                }
-                .padding()
-                .background(Color(UIColor.secondarySystemBackground))
-                .cornerRadius(12)
-
-                PointCloud3DView(points: pointCloudPoints, colors: pointCloudColors)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .cornerRadius(12)
-                    .overlay(
-                        VStack {
-                            Spacer()
-                            HStack {
-                                Spacer()
-                                Text("ピンチでズーム・ドラッグで回転")
-                                    .font(.caption)
-                                    .foregroundColor(.white)
-                                    .padding(8)
-                                    .background(Color.black.opacity(0.6))
-                                    .cornerRadius(8)
-                                    .padding()
-                            }
+                    summary(preview)
+                    PointCloud3DView(points: preview.points, colors: preview.colors)
+                        .id(request)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(alignment: .bottomTrailing) {
+                            Text("ピンチでズーム・ドラッグで回転")
+                                .font(.caption)
+                                .foregroundStyle(.white)
+                                .padding(8)
+                                .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                                .padding()
+                                .allowsHitTesting(false)
                         }
-                    )
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("点群を開けませんでした", systemImage: "cube.transparent")
+                } description: {
+                    Text(errorMessage ?? "ファイルの保存場所を確認してください。")
+                } actions: {
+                    Button("再読み込み") { attempt += 1 }
+                        .buttonStyle(.bordered)
+                }
             }
         }
         .padding()
-        .task { await loadSimplePointCloudData() }
-    }
-
-    private func loadSimplePointCloudData() async {
-        let url = captureFolderURL.appendingPathComponent(pointCloudType.rawValue)
-        do {
-            let data = try String(contentsOf: url, encoding: .utf8)
-            let (points, colors) = parsePointCloudData(data)
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            let size = attributes[.size] as? Int64 ?? 0
-            await MainActor.run {
-                pointCloudData = data
-                pointCount = points.count
-                fileSize = size
-                pointCloudPoints = points
-                pointCloudColors = colors
-                isLoading = false
+        .task(id: request) {
+            guard loadedRequest != request else { return }
+            preview = nil
+            errorMessage = nil
+            do {
+                let result = try await PointCloudReader().load(from: request.url)
+                try Task.checkCancellation()
+                preview = result
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
             }
-        } catch {
-            await MainActor.run { isLoading = false }
+            loadedRequest = request
         }
     }
 
-    private func parsePointCloudData(_ data: String) -> ([SIMD3<Float>], [SIMD3<Float>]) {
-        let lines = data.components(separatedBy: .newlines)
-        var points: [SIMD3<Float>] = []
-        var colors: [SIMD3<Float>] = []
-        var isDataSection = false
-        for line in lines {
-            if line == "end_header" { isDataSection = true; continue }
-            if isDataSection && !line.isEmpty {
-                let components = line.components(separatedBy: " ")
-                if components.count >= 6,
-                   let x = Float(components[0]),
-                   let y = Float(components[1]),
-                   let z = Float(components[2]),
-                   let r = Int(components[3]),
-                   let g = Int(components[4]),
-                   let b = Int(components[5]) {
-                    points.append(SIMD3<Float>(x, y, z))
-                    colors.append(SIMD3<Float>(Float(r) / 255.0, Float(g) / 255.0, Float(b) / 255.0))
-                }
+    private func summary(_ preview: PointCloudPreview) -> some View {
+        VStack(spacing: 6) {
+            Text("\(preview.validCount.formatted())点")
+                .font(.title2.bold())
+            if preview.points.count < preview.validCount {
+                Text("全体から\(preview.points.count.formatted())点を抽出して表示")
+                    .font(.subheadline)
             }
+            if preview.validCount < preview.declaredCount {
+                Label("欠損や形式の誤りで\((preview.declaredCount - preview.validCount).formatted())点を除外しました",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            }
+            Text(ByteCountFormatter.string(fromByteCount: preview.fileSize, countStyle: .file))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
-        return (points, colors)
-    }
-
-    private func formatNumber(_ value: Int) -> String {
-        let formatter = NumberFormatter(); formatter.numberStyle = .decimal
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
-    }
-
-    private func formatFileSize(_ size: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        .multilineTextAlignment(.center)
+        .padding()
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 }
-
