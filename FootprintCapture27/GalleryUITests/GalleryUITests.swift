@@ -18,6 +18,7 @@ final class GalleryUITests: XCTestCase {
         if allowLocation.waitForExistence(timeout: 3) { allowLocation.tap() }
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "gallery.record.", "-ci-fixture")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
+        attachScreen("gallery")
         app.buttons["撮影画面の見本"].tap()
         XCTAssertTrue(app.navigationBars["撮影画面の見本"].waitForExistence(timeout: 5))
         app.buttons["撮影中"].tap()
@@ -38,6 +39,15 @@ final class GalleryUITests: XCTestCase {
         XCTAssertFalse(card.exists)
         reset.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("99999999")
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        XCTAssertFalse(card.exists)
+        reset.tap()
+        if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
         card.tap()
         XCTAssertTrue(app.navigationBars["キャプチャ詳細"].waitForExistence(timeout: 5))
         attachScreen("detail")
@@ -57,6 +67,10 @@ final class GalleryUITests: XCTestCase {
         app.buttons["保存"].tap()
         XCTAssertTrue(app.navigationBars["キャプチャ詳細"].waitForExistence(timeout: 5))
         app.buttons["閉じる"].firstMatch.tap()
+        let updated = NSPredicate(format: "label CONTAINS %@", "足跡なし")
+        let changedCard = app.buttons.matching(updated).firstMatch
+        XCTAssertTrue(changedCard.waitForExistence(timeout: 5))
+        attachScreen("gallery-edited")
         app.terminate()
         app.launch()
         XCTAssertTrue(card.waitForExistence(timeout: 10))
@@ -75,6 +89,7 @@ final class GalleryUITests: XCTestCase {
     }
 
     private func verifyFootprintMarkup(in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["足跡画像を確認"].waitForExistence(timeout: 5))
         app.buttons["足跡画像を確認"].tap()
         app.buttons["画像を選択"].tap()
         app.buttons["写真 1"].tap()
@@ -91,9 +106,13 @@ final class GalleryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["2 / 10"].exists)
         attachScreen("markup")
         app.buttons["保存"].tap()
+        XCTAssertTrue(app.alerts.buttons["OK"].waitForExistence(timeout: 10))
         app.alerts.buttons["OK"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["photo.marked"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["画像を選択"].tap()
+        XCTAssertTrue(app.buttons["写真 1"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["写真 1"].value as? String, "印つき")
+        attachScreen("photo-picker")
         app.buttons["写真 2"].tap()
         XCTAssertTrue(app.staticTexts["元の写真"].waitForExistence(timeout: 5))
         app.buttons["画像を選択"].tap()
@@ -104,6 +123,10 @@ final class GalleryUITests: XCTestCase {
         app.buttons["印つき"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["photo.marked"].firstMatch.waitForExistence(timeout: 5))
         attachScreen("marked-photo")
+        app.buttons["次の写真"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["photo.original"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["前の写真"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["photo.marked"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["足跡を編集"].tap()
         XCTAssertTrue(app.staticTexts["2 / 10"].waitForExistence(timeout: 5))
         app.buttons["キャンセル"].tap()
