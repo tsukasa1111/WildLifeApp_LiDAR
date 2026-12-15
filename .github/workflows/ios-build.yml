@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
-      - name: Check gallery, saved files, point clouds and scene reuse
+      - name: Check gallery, saved files, point clouds and reconstruction
         run: bash FootprintCapture27/QualityTests/check.sh
       - name: Build for iOS Simulator
         run: |
@@ -80,12 +80,8 @@ jobs:
           assert (folder / "annotated_footprints.jpg").stat().st_size > 0
           assert len((folder / "ultra_high_density_pointcloud.ply").read_text().splitlines()) == 6410
           assert not list(folder.glob(".annotations-*"))
-          import subprocess
-          def dimensions(path):
-              result = subprocess.check_output(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(path)], text=True)
-              return result.splitlines()[-2:]
-          assert dimensions(folder / "annotated_footprints.jpg") == dimensions(folder / "Images/IMG_0001.png")
           PYTHON
+          swift FootprintCapture27/QualityTests/ExportChecks.swift "$DATA_CONTAINER/Documents/${FIXTURE_FOLDER##*/}"
           sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/ui-smoke.png"
           sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/ui-gallery-item.png"
       - name: Export UI test screenshots
