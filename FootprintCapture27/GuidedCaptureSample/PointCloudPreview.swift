@@ -7,8 +7,19 @@ struct PointCloudPreview: Sendable {
     let points: [SIMD3<Float>]
     let colors: [SIMD3<Float>]
 
-    // Enough for a 400k reconstruction on all devices. Keep a separate
-    // lightweight mode for thermal or memory pressure and very large inputs.
+    // SplitMix64 uses the one-based valid point count. A light draw range
+    // and a sampled file read should select the same points for an intact scan.
+    static func reservoirSlot(forCount count: Int) -> Int {
+        let n = UInt64(count)
+        var bits = n &* 0x9e3779b97f4a7c15
+        bits = (bits ^ (bits >> 30)) &* 0xbf58476d1ce4e5b9
+        bits = (bits ^ (bits >> 27)) &* 0x94d049bb133111eb
+        bits ^= bits >> 31
+        return Int(bits.multipliedFullWidth(by: n).high)
+    }
+
+    // Enough for a 400k reconstruction on all devices. Light mode changes
+    // how many points are drawn while retaining the detailed data.
     static func detailedLimit(for memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
         memory >= 6_000_000_000 ? 1_000_000 : 500_000
     }
@@ -49,18 +60,20 @@ actor PointCloudReader {
         var oversized = false
         while !parser.finished, let chunk = try file.read(upToCount: 128 * 1024), !chunk.isEmpty {
             try Task.checkCancellation()
-            for byte in chunk {
-                if byte == 10 || byte == 13 {
-                    if !line.isEmpty {
-                        try parser.consume(line, oversized: oversized)
-                        line.removeAll(keepingCapacity: true)
-                        oversized = false
-                        if parser.finished { break }
+            try chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                for byte in bytes {
+                    if byte == 10 || byte == 13 {
+                        if !line.isEmpty {
+                            try parser.consume(line, oversized: oversized)
+                            line.removeAll(keepingCapacity: true)
+                            oversized = false
+                            if parser.finished { break }
+                        }
+                    } else if line.count < 4096 {
+                        line.append(byte)
+                    } else {
+                        oversized = true
                     }
-                } else if line.count < 4096 {
-                    line.append(byte)
-                } else {
-                    oversized = true
                 }
             }
         }
@@ -76,6 +89,7 @@ private struct PLYParser {
     private var readHeader = false
     private var rowCount = 0
     private var validCount = 0
+    private var fields = [Range<Int>]()
     private var points: [SIMD3<Float>] = []
     private var colors: [SIMD3<Float>] = []
 
@@ -96,17 +110,36 @@ private struct PLYParser {
         }
 
         guard !oversized else { rowCount += 1; return }
-        let fields = line.split(maxSplits: header.lastColumn + 1) { $0 == 32 || $0 == 9 }
+        // Reuse integer ranges across rows. Additional properties (cost, normals)
+        // are not needed for rendering, so stop at the last requested column.
+        fields.removeAll(keepingCapacity: true)
+        var index = 0
+        while index < line.count && fields.count <= header.lastColumn {
+            if line[index] == 32 || line[index] == 9 { index += 1; continue }
+            let start = index
+            repeat { index += 1 } while index < line.count && line[index] != 32 && line[index] != 9
+            fields.append(start..<index)
+        }
         guard !fields.isEmpty else { return }
         rowCount += 1
         guard fields.count > header.lastColumn else { return }
-        func field(_ index: Int) -> String { String(decoding: fields[index], as: UTF8.self) }
+        func field(_ index: Int) -> String { String(decoding: line[fields[index]], as: UTF8.self) }
+        func channel(_ index: Int) -> UInt8? {
+            var value = 0
+            for i in fields[index] {
+                let digit = line[i] &- 48
+                guard digit < 10 else { return UInt8(field(index)) }
+                value = value * 10 + Int(digit)
+                guard value <= 255 else { return nil }
+            }
+            return UInt8(value)
+        }
         guard let x = Float(field(header.x)), x.isFinite,
               let y = Float(field(header.y)), y.isFinite,
               let z = Float(field(header.z)), z.isFinite else { return }
         let color: SIMD3<Float>
         if let rgb = header.rgb {
-            guard let r = UInt8(field(rgb.r)), let g = UInt8(field(rgb.g)), let b = UInt8(field(rgb.b)) else { return }
+            guard let r = channel(rgb.r), let g = channel(rgb.g), let b = channel(rgb.b) else { return }
             color = SIMD3(Float(r), Float(g), Float(b)) / 255
         } else {
             color = SIMD3(repeating: 0.8)
@@ -119,11 +152,7 @@ private struct PLYParser {
         } else {
             // Reservoir sampling with a fixed SplitMix64 sequence. The same valid rows
             // always produce the same preview, even if a file was truncated mid-write.
-            let n = UInt64(validCount)
-            var bits = n &* 0x9e3779b97f4a7c15
-            bits = (bits ^ (bits >> 30)) &* 0xbf58476d1ce4e5b9
-            bits = (bits ^ (bits >> 27)) &* 0x94d049bb133111eb
-            let slot = Int((bits ^ (bits >> 31)).multipliedFullWidth(by: n).high)
+            let slot = PointCloudPreview.reservoirSlot(forCount: validCount)
             if slot < limit {
                 points[slot] = SIMD3(x, y, z)
                 colors[slot] = color

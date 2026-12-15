@@ -60,6 +60,34 @@ struct PointCloudChecks {
         precondition(legacy.validCount == 2 && legacy.points[0] == SIMD3(-3.25, 0.0001, 9))
         precondition(legacy.colors[0] == SIMD3(1, Float(128) / 255, 0))
 
+        // Reused field ranges must not carry values from a previous row.
+        let mixed = try await load(header(6) + """
+           0  1  2  0000  0255  002
+        3 4 5 23
+        1 2 3 123 -1 30
+        6 7 8 0 255 300
+        4 5 6 invalid 123 120
+        9 8 7 3 4 5 255
+        """)
+        precondition(mixed.validCount == 2 && mixed.points == [SIMD3(0, 1, 2), SIMD3(9, 8, 7)])
+        precondition(mixed.colors == [SIMD3(0, 1, Float(2)/255), SIMD3<Float>(3, 4, 5)/255])
+
+        let reordered = try await load("""
+        ply
+        format ascii 1.0
+        element vertex 1
+        property float cost
+        property uchar blue
+        property float z
+        property uchar green
+        property float y
+        property uchar red
+        property float x
+        end_header
+        0.5 33 3 22 2 11 1
+        """)
+        precondition(reordered.points == [SIMD3(1, 2, 3)] && reordered.colors == [SIMD3<Float>(11, 22, 33)/255])
+
         let xyz = """
         ply
         format ascii 1.0
