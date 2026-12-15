@@ -666,10 +666,10 @@ extension AppDataModel {
     // MARK: - Background Processing Methods
     
     /// バックグラウンドで3Dモデル生成を開始
-    func startBackgroundProcessing() {
+    func startBackgroundProcessing(for folder: CaptureFolderManager? = nil) {
         guard isBackgroundProcessingEnabled,
               backgroundProcessingStatus == .idle,
-              let captureFolderManager = captureFolderManager else {
+              let captureFolderManager = folder ?? captureFolderManager else {
             logger.warning("Cannot start background processing - preconditions not met")
             return
         }
@@ -679,8 +679,8 @@ extension AppDataModel {
         
         backgroundTask = Task { @MainActor in
             do {
-                let outputURL = captureFolderManager.modelsFolder.appendingPathComponent("model-mobile.usdz")
-                try await performBackgroundReconstruction(outputURL: outputURL)
+                try Task.checkCancellation()
+                let outputURL = try await performBackgroundReconstruction(in: captureFolderManager)
                 guard !Task.isCancelled else { return }
                 backgroundProcessingStatus = .completed(modelURL: outputURL)
                 logger.log("✅ Background processing completed successfully")
@@ -714,14 +714,9 @@ extension AppDataModel {
         backgroundProcessingStatus = .idle
     }
     
-    /// 一括処理用：一時的にCaptureFolderManagerを設定
-    func setCaptureFolder(_ manager: CaptureFolderManager) {
-        captureFolderManager = manager
-    }
-    
     /// 一括処理を開始（3Dモデルがないキャプチャのみ）
     func startBatchProcessing(captureFolders: [URL]) {
-        guard batchProcessingStatus == .idle else {
+        guard batchProcessingStatus == .idle, backgroundProcessingStatus == .idle, isBackgroundProcessingEnabled else {
             logger.warning("Batch processing already in progress")
             return
         }
@@ -777,12 +772,9 @@ extension AppDataModel {
                     
                     logger.log("🔄 Processing capture \(index + 1)/\(foldersNeedingProcessing.count): \(folderName) (\(folderManager.getImageCount()) images)")
                     
-                    // AppDataModelの状態を一時的に設定
-                    let originalManager = captureFolderManager
-                    captureFolderManager = folderManager
-                    
-                    // バックグラウンド処理開始
-                    startBackgroundProcessing()
+                    // Do not redirect an active camera or pending location request.
+                    try Task.checkCancellation()
+                    startBackgroundProcessing(for: folderManager)
                     
                     // 処理完了まで待機
                     while backgroundProcessingStatus != .idle {
@@ -798,8 +790,10 @@ extension AppDataModel {
                             break
                         case .failed(let error):
                             logger.error("❌ Failed to generate 3D model for \(folderName): \(error)")
-                            // エラーを記録して次回はスキップ
-                            folderManager.recordProcessingError(error)
+                            // Cancellation or another writer does not invalidate this capture.
+                            if !(error is ReconstructionPipeline.Conflict || error is CancellationError) {
+                                folderManager.recordProcessingError(error)
+                            }
                             resetBackgroundProcessing()
                             errorCount += 1
                             break
@@ -810,9 +804,8 @@ extension AppDataModel {
                         }
                     }
                     
-                    // 元の状態に戻す
-                    captureFolderManager = originalManager
-                    
+                } catch is CancellationError {
+                    return
                 } catch {
                     logger.error("❌ Error setting up processing for \(folderURL.lastPathComponent): \(error)")
                     // セットアップエラーも記録
@@ -831,13 +824,14 @@ extension AppDataModel {
                 logger.log("🎉 Batch processing completed: \(processedCount) successful, \(errorCount) errors, \(foldersNeedingProcessing.count) total")
                 
                 if errorCount > 0 {
-                    logger.log("❌ \(errorCount) captures failed and will be skipped in future batch processing")
+                    logger.log("❌ \(errorCount) captures could not be processed")
                     logger.log("💡 Check individual captures for error details")
                 }
             }
             
             // 3秒後にステータスをリセット
             try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 batchProcessingStatus = .idle
                 lastModelGeneratedURL = nil // 通知をクリア
@@ -855,126 +849,27 @@ extension AppDataModel {
     }
     
     /// バックグラウンドでの3Dモデル再構築を実行（既存メソッドを使用）
-    private func performBackgroundReconstruction(outputURL: URL) async throws {
-        guard let captureFolderManager = captureFolderManager else {
-            throw AppError.noCaptureFolderManager
-        }
-        
-        logger.log("🔄 Creating background PhotogrammetrySession using existing configuration")
-        
-        // 既存のstartReconstruction()と同じ設定を使用
+    private func performBackgroundReconstruction(in folder: CaptureFolderManager) async throws -> URL {
         var configuration = PhotogrammetrySession.Configuration()
-        
-        // 🚀 最高品質設定（バックグラウンド処理）
         configuration.isObjectMaskingEnabled = false
         configuration.sampleOrdering = .unordered
         configuration.featureSensitivity = .high
-        
-        // 🔥 品質向上設定
-        if #available(iOS 17.0, *) {
-            // iOS 17以降の高品質機能を活用
-            logger.log("🎉 iOS 17+ enhanced quality mode enabled")
-        }
-        
-        logger.log("🚀 Background: MAXIMUM QUALITY configuration activated")
-        
-        configuration.checkpointDirectory = captureFolderManager.checkpointFolder
-        
-        logger.log("📊 Background Config: Using same settings as immediate reconstruction")
-        
-        backgroundPhotogrammetrySession = try PhotogrammetrySession(
-            input: captureFolderManager.imagesFolder,
-            configuration: configuration
+        configuration.checkpointDirectory = folder.checkpointFolder
+        let session = try PhotogrammetrySession(input: folder.imagesFolder, configuration: configuration)
+        backgroundPhotogrammetrySession = session
+        return try await ReconstructionPipeline.run(
+            session, in: folder.captureFolder, isCancelling: { Task.isCancelled },
+            onProgress: { self.backgroundProcessingStatus = .processing(progress: Float($0)) }
         )
-        
-        guard let session = backgroundPhotogrammetrySession else {
-            throw AppError.failedToCreatePhotogrammetrySession
-        }
-        
-        // 正しい処理（ReconstructionPrimaryViewと同様）
-        logger.log("🎯 Requesting background 3D model + point cloud generation")
-        try session.process(requests: [
-            .modelFile(url: outputURL),
-            .pointCloud
-        ])
-        
-        // 出力を正しく監視（UntilProcessingCompleteFilterを使用）
-        logger.log("🔄 Monitoring PhotogrammetrySession outputs...")
-        let outputs = UntilProcessingCompleteFilter(input: session.outputs)
-        for await output in outputs {
-            switch output {
-            case .inputComplete:
-                logger.log("📥 Input complete")
-                break
-            case .requestProgress(let request, fractionComplete: let fractionComplete):
-                if case .modelFile = request {
-                    await MainActor.run {
-                        backgroundProcessingStatus = .processing(progress: Float(fractionComplete))
-                        logger.debug("📈 Background progress: \(Int(fractionComplete * 100))%")
-                    }
-                }
-            case .requestProgressInfo(let request, let progressInfo):
-                if case .modelFile = request {
-                    logger.log("📊 Progress info: \(progressInfo.processingStage?.processingStageString ?? "Unknown")")
-                }
-            case .requestComplete(let request, let result):
-                switch request {
-                case .modelFile:
-                    logger.log("✅ Model file generation completed")
-                case .pointCloud:
-                    logger.log("✅ Point cloud generation completed")
-                    if case .pointCloud(let pointCloud) = result {
-                        try PointCloudStorage.save(pointCloud, to: captureFolderManager.pointCloudURL)
-                        logger.log("Saved \(pointCloud.points.count) reconstructed points")
-                    }
-                case .modelEntity(_, _), .bounds, .poses:
-                    break
-                @unknown default:
-                    logger.warning("Unknown request type: \(String(describing: request))")
-                }
-            case .requestError(_, let requestError):
-                logger.error("❌ Request error: \(requestError)")
-                throw requestError
-            case .processingComplete:
-                logger.log("🎉 Background processing complete")
-                guard FileManager.default.fileExists(atPath: outputURL.path) else {
-                    throw AppError.backgroundProcessingFailed(
-                        NSError(domain: "Photogrammetry", code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: "3Dモデルの出力ファイルが見つかりません"])
-                    )
-                }
-                await MainActor.run {
-                    backgroundProcessingStatus = .processing(progress: 1.0)
-                }
-                return // 処理完了で終了
-            case .processingCancelled:
-                logger.log("🛑 Background processing cancelled")
-                throw AppError.backgroundProcessingFailed(NSError(domain: "Cancelled", code: -1))
-            case .invalidSample(id: _, reason: _), .skippedSample(id: _), .automaticDownsampling:
-                continue
-            case .stitchingIncomplete:
-                logger.log("⚠️ Stitching incomplete")
-            @unknown default:
-                logger.warning("Unknown output: \(String(describing: output))")
-            }
-        }
-        
-        logger.log("✅ Background 3D model generation completed: \(outputURL.path)")
     }
-    
+
     enum AppError: Error, LocalizedError {
         case noCaptureFolderManager
-        case failedToCreatePhotogrammetrySession
-        case backgroundProcessingFailed(Error)
         
         var errorDescription: String? {
             switch self {
             case .noCaptureFolderManager:
                 return "キャプチャフォルダマネージャーがありません"
-            case .failedToCreatePhotogrammetrySession:
-                return "PhotogrammetrySessionの作成に失敗しました"
-            case .backgroundProcessingFailed(let error):
-                return "バックグラウンド処理に失敗: \(error.localizedDescription)"
             }
         }
     }

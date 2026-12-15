@@ -41,8 +41,8 @@ struct PrimaryView: View {
             showReconstructionView = newState == .reconstructing || newState == .viewing
         }
         .sheet(isPresented: $showReconstructionView) {
-            if let folderManager = appModel.captureFolderManager {
-                ReconstructionPrimaryView(outputFile: folderManager.modelsFolder.appendingPathComponent("model-mobile.usdz"))
+            if appModel.captureFolderManager != nil {
+                ReconstructionPrimaryView()
                     .interactiveDismissDisabled()
             }
         }

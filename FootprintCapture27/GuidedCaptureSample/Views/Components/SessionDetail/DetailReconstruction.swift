@@ -6,7 +6,6 @@ import RealityKit
 /// A second window cannot start another writer for this capture in the meantime.
 @MainActor
 final class DetailReconstruction: ObservableObject {
-    private static var activeFolders = Set<URL>()
     @Published private(set) var isRunning = false
     @Published private(set) var isCancelling = false
     @Published private(set) var progress: Double = 0
@@ -15,9 +14,8 @@ final class DetailReconstruction: ObservableObject {
 
     func start(in folder: URL, onSuccess: @escaping (URL) -> Void) {
         guard !isRunning else { return }
-        let key = folder.resolvingSymlinksInPath()
-        guard Self.activeFolders.insert(key).inserted else {
-            errorMessage = "この記録ではすでに3Dモデルを生成しています。"
+        guard !ReconstructionPipeline.isActive(in: folder) else {
+            errorMessage = ReconstructionPipeline.Conflict().localizedDescription
             return
         }
 
@@ -31,15 +29,16 @@ final class DetailReconstruction: ObservableObject {
                 session = nil
                 isRunning = false
                 isCancelling = false
-                Self.activeFolders.remove(key)
             }
             do {
                 guard !isCancelling else { return }
+                if ReconstructionPipeline.isActive(in: folder) { throw ReconstructionPipeline.Conflict() }
                 if let existing = GalleryRecord.modelURL(in: folder) {
                     onSuccess(existing)
                     return
                 }
                 let result = try await reconstruct(in: folder)
+                guard !isCancelling else { return }
                 progress = 1
                 onSuccess(result)
             } catch is CancellationError {
@@ -60,14 +59,6 @@ final class DetailReconstruction: ObservableObject {
 
     private func reconstruct(in folder: URL) async throws -> URL {
         let files = FileManager.default
-        let staging = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try files.createDirectory(at: staging, withIntermediateDirectories: false)
-        defer { try? files.removeItem(at: staging) }
-
-        let model = staging.appendingPathComponent("model-mobile.usdz")
-        let cloud = staging.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
-        let savedCloud = folder.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
-        let needsCloud = !files.fileExists(atPath: savedCloud.path)
         let checkpoint = folder.appendingPathComponent("Checkpoint", isDirectory: true)
         try files.createDirectory(at: checkpoint, withIntermediateDirectories: true)
         var configuration = PhotogrammetrySession.Configuration()
@@ -81,21 +72,62 @@ final class DetailReconstruction: ObservableObject {
             configuration: configuration
         )
         session = worker
+        return try await ReconstructionPipeline.run(worker, in: folder, isCancelling: { isCancelling },
+                                                    onProgress: { progress = $0 })
+    }
+}
+
+/// All capture paths use the same staging and terminal-event handling.
+@MainActor
+enum ReconstructionPipeline {
+    struct Conflict: LocalizedError {
+        var errorDescription: String? { "この記録ではすでに3Dモデルを生成しています。" }
+    }
+
+    private static var activeFolders = Set<String>()
+
+    static func isActive(in folder: URL) -> Bool {
+        activeFolders.contains(folder.resolvingSymlinksInPath().path)
+    }
+
+    static func run(_ worker: PhotogrammetrySession, in folder: URL,
+                    isCancelling: () -> Bool, onProgress: (Double) -> Void,
+                    onStage: (TimeInterval?, String?) -> Void = { _, _ in }) async throws -> URL {
+        guard !isCancelling(), !Task.isCancelled else { throw CancellationError() }
+        let key = folder.resolvingSymlinksInPath().path
+        guard activeFolders.insert(key).inserted else { throw Conflict() }
+        defer { activeFolders.remove(key) }
+        let files = FileManager.default
+        let staging = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: staging) }
+
+        let model = staging.appendingPathComponent("model-mobile.usdz")
+        let cloud = staging.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
+        let savedCloud = folder.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
+        let needsCloud = !files.fileExists(atPath: savedCloud.path)
         var requests: [PhotogrammetrySession.Request] = [.modelFile(url: model)]
         if needsCloud { requests.insert(.pointCloud, at: 0) }
         try worker.process(requests: requests)
 
         var finished = false
+        var modelCompleted = false
         var failure: Error?
         for await output in UntilProcessingCompleteFilter(input: worker.outputs) {
             // A request error is not a terminal session event. Drain the stream
             // before releasing the folder or allowing another attempt.
-            guard !isCancelling, failure == nil else { continue }
+            guard !isCancelling(), !Task.isCancelled, failure == nil else { continue }
             switch output {
             case .requestProgress(let request, fractionComplete: let fraction):
                 if case .modelFile = request, fraction.isFinite {
-                    progress = min(1, max(0, fraction))
+                    onProgress(min(1, max(0, fraction)))
                 }
+            case .requestProgressInfo(let request, let info):
+                if case .modelFile = request {
+                    onStage(info.estimatedRemainingTime, info.processingStage?.processingStageString)
+                }
+            case .requestComplete(.modelFile, _):
+                modelCompleted = true
             case .requestComplete(.pointCloud, .pointCloud(let points)):
                 do {
                     try await Self.saveCloud(points, to: cloud)
@@ -115,9 +147,10 @@ final class DetailReconstruction: ObservableObject {
             }
         }
 
-        guard !isCancelling else { throw CancellationError() }
+        if Task.isCancelled { worker.cancel() }
+        guard !isCancelling(), !Task.isCancelled else { throw CancellationError() }
         if let failure { throw failure }
-        guard finished else { throw CocoaError(.fileWriteUnknown) }
+        guard finished, modelCompleted else { throw CocoaError(.fileWriteUnknown) }
         return try publish(model: model, cloud: needsCloud ? cloud : nil, in: folder)
     }
 
@@ -126,7 +159,7 @@ final class DetailReconstruction: ObservableObject {
     }
 
     /// Only move complete outputs. moveItem refuses to overwrite existing files.
-    private func publish(model: URL, cloud: URL?, in folder: URL) throws -> URL {
+    private static func publish(model: URL, cloud: URL?, in folder: URL) throws -> URL {
         let files = FileManager.default
         for url in [model, cloud].compactMap({ $0 }) {
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
