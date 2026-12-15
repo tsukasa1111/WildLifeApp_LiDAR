@@ -7,6 +7,7 @@ struct GC_GalleryView: View {
     @State private var gridLayout: GridLayout = UIDevice.current.userInterfaceIdiom == .pad ? .three : .two
 
     @State private var library = GalleryLibrary()
+    @State private var searchPresented = false
     @Environment(\.scenePhase) private var scenePhase
 
     enum GridLayout: CaseIterable {
@@ -51,7 +52,8 @@ struct GC_GalleryView: View {
                 }
             } else {
                 results
-                    .searchable(text: $library.query.text, placement: .navigationBarDrawer(displayMode: .always),
+                    .searchable(text: $library.query.text, isPresented: $searchPresented,
+                                placement: .navigationBarDrawer(displayMode: .always),
                                 prompt: "動物名・メモ・日付で検索")
             }
         }
@@ -97,8 +99,11 @@ struct GC_GalleryView: View {
                 ContentUnavailableView {
                     Label("条件に合う記録がありません", systemImage: "magnifyingglass")
                 } actions: {
-                    Button("絞り込みを解除") { library.query = GalleryQuery(sort: library.query.sort) }
-                        .buttonStyle(.bordered)
+                    Button("絞り込みを解除") {
+                        searchPresented = false
+                        library.query = GalleryQuery(sort: library.query.sort)
+                    }
+                    .buttonStyle(.bordered)
                 }
             } else {
                 ScrollView {

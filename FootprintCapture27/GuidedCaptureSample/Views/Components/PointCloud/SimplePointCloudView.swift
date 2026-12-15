@@ -4,6 +4,7 @@ struct SimplePointCloudView: View {
     let sources: [ReconstructionCloud]
     @State private var source: ReconstructionCloud
     @State private var lightweight = false
+    @State private var choosingSource = false
     @State private var attempt = 0
     @State private var loadedRequest: Request?
     @State private var preview: PointCloudPreview?
@@ -24,21 +25,41 @@ struct SimplePointCloudView: View {
         VStack(spacing: 12) {
             HStack {
                 if sources.count > 1 {
-                    Picker("点群の種類", selection: $source) {
-                        ForEach(sources) { item in
-                            Text(item.label).tag(item)
+                    Button {
+                        choosingSource.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(source.label)
+                            Image(systemName: choosingSource ? "chevron.up" : "chevron.down").font(.caption)
                         }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("cloud.source")
-                    .pickerStyle(.menu)
+                    .accessibilityLabel("点群の種類")
+                    .accessibilityValue(source.label)
+                    .accessibilityHint(choosingSource ? "選択肢を閉じます" : "ほかの点群を選択します")
                 } else {
                     Text(source.label).font(.headline)
                 }
                 Spacer()
                 ShareLink(item: source.url) {
                     Label("PLY", systemImage: "square.and.arrow.up")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("表示中の点群の元ファイルを共有")
+            }
+            if choosingSource {
+                Group {
+                    if sources.count > 4 {
+                        ScrollView { sourceChoices }
+                            .frame(maxHeight: 150)
+                    } else {
+                        sourceChoices
+                    }
+                }
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             }
             if source.origin == .unmatched {
                 Label("この点群と3Dモデルの対応は確認できません。", systemImage: "exclamationmark.triangle")
@@ -93,6 +114,24 @@ struct SimplePointCloudView: View {
             }
             loadedRequest = request
         }
+    }
+
+    private var sourceChoices: some View {
+        VStack(spacing: 0) {
+            ForEach(sources) { item in
+                if item != source {
+                    Button {
+                        source = item
+                        choosingSource = false
+                    } label: {
+                        Text(item.label)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                }
+            }
+        }
+        .padding(.horizontal)
     }
 
     private func summary(_ preview: PointCloudPreview) -> some View {
