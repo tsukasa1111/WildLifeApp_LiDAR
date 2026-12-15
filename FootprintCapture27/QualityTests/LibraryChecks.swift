@@ -63,6 +63,15 @@ struct LibraryChecks {
             return try JSONDecoder().decode(TraceMetadata.self, from: Data(json.utf8)).timestamp
         }
         let utc = try timestamp("2026-11-20T09:00:00Z")
+        let snapshot = try await GalleryReader().scan(root)
+        precondition(snapshot.first { $0.id.lastPathComponent == folder.lastPathComponent }?.date == Date(timeIntervalSince1970: 1794911460))
+        for image in [CGSize(width: 1024, height: 1024), CGSize(width: 4032, height: 3024), CGSize(width: 3024, height: 4032)] {
+            let fitted = ImageDisplayRect.aspectFitRect(imageSize: image, in: CGSize(width: 393, height: 580))
+            let edit = ImageDisplayRect.markerSize(44.8, in: fitted.size)
+            let export = ImageDisplayRect.markerSize(44.8, in: image)
+            precondition(abs(edit / fitted.width - export / image.width) < 0.000001)
+            precondition(abs(edit / fitted.height - export / image.height) < 0.000001)
+        }
         let offset = try timestamp("2026-11-20T18:00:00+09:00")
         let fractional = try timestamp("2026-11-20T09:00:00.123Z")
         precondition(utc == offset && abs(fractional.timeIntervalSince(utc) - 0.123) < 0.001)

@@ -89,17 +89,6 @@ struct FootprintAnnotation: Identifiable, Codable, Equatable {
         )
     }
     
-    // 保存時の境界情報（大きめサイズ）
-    var saveBoundingSize: FootprintBounds {
-        let saveSize = SavedFootprintMarker.calculateSaveSize(for: self)
-        let padding: CGFloat = 16
-        return FootprintBounds(
-            width: saveSize + padding * 2,
-            height: saveSize + padding * 2,
-            iconSize: saveSize
-        )
-    }
-    
     init(position: CGPoint, size: FootprintSize, scaleMultiplier: CGFloat = 1.0, id: UUID = UUID()) {
         self.id = id
         self.position = position

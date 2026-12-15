@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AnnotationMarkersOverlay<G: Gesture>: View {
     let annotations: [FootprintAnnotation]
+    let imageSize: CGSize
     let selectedId: UUID?
     let scalingId: UUID?
     let draggingId: UUID?
@@ -16,7 +17,7 @@ struct AnnotationMarkersOverlay<G: Gesture>: View {
     var body: some View {
         ForEach(Array(annotations.enumerated()), id: \.element.id) { index, annotation in
             FootprintMarker(
-                annotation: annotation,
+                scaledIconSize: ImageDisplayRect.markerSize(annotation.actualSizeInPixels, in: imageSize),
                 annotationIndex: index,
                 isSelected: scalingId == annotation.id || selectedId == annotation.id,
                 onRemove: { onRemove(annotation) },

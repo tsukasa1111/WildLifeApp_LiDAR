@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct FootprintMarker: View {
-    let annotation: FootprintAnnotation
+    let scaledIconSize: CGFloat
     let annotationIndex: Int
     let isSelected: Bool
     let onRemove: () -> Void
@@ -9,22 +9,9 @@ struct FootprintMarker: View {
     let onTap: () -> Void
     
     private var annotationColor: Color {
-        let colors: [Color] = [
-            .red, .blue, .green, .orange, .purple,
-            .pink, .cyan, .yellow, .indigo, .mint
-        ]
-        return colors[min(annotationIndex, colors.count - 1)]
+        FootprintSymbol.color(at: annotationIndex)
     }
-    
-    private var gradientColors: [Color] {
-        let baseColor = annotationColor
-        return [baseColor.opacity(0.8), baseColor, baseColor.opacity(0.6)]
-    }
-    
-    private var scaledIconSize: CGFloat {
-        return annotation.size.iconSize * annotation.scaleMultiplier
-    }
-    
+
     private var touchAreaSize: CGFloat {
         let baseSize = scaledIconSize + 16
         return max(44, min(80, baseSize))
@@ -51,30 +38,8 @@ struct FootprintMarker: View {
                     .animation(.easeInOut(duration: 0.3), value: isSelected)
             }
             
-            ZStack {
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: scaledIconSize, weight: .bold))
-                    .foregroundColor(.black.opacity(0.2))
-                    .offset(x: 1, y: 1)
-                
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: scaledIconSize, weight: .bold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: gradientColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(
-                        Image(systemName: "pawprint")
-                            .font(.system(size: scaledIconSize, weight: .bold))
-                            .foregroundColor(.white.opacity(0.8))
-                    )
-            }
-            .scaleEffect(isSelected ? 1.1 : 1.0)
-            .animation(.easeInOut(duration: 0.2), value: isSelected)
-            
+            FootprintSymbol(index: annotationIndex, size: scaledIconSize)
+
             if isSelected {
                 Circle()
                     .stroke(
