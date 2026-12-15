@@ -30,7 +30,11 @@ SWIFT
         sed '/^    enum GridLayout:/d; s/URL\.documentsDirectory/root/g; s/TraceMetadata/BaselineMetadata/g'
 } > "$work/BaselineGallery.swift"
 
-swiftc -O -swift-version 5 "$work"/Baseline*.swift "$app/TraceMetadata.swift" "$app/GalleryRecord.swift" \
+# Compare warmed ImageIO cache lookups separately from the directory benchmark.
+git show "758b74de6475f69e6d43777cc50e25c99ca0ec47:$app/GalleryThumbnailLoader.swift" |
+    sed 's/GalleryThumbnailLoader/BaselineThumbnailLoader/g' > "$work/BaselineThumbnailLoader.swift"
+cp "$app/Assets.xcassets/AppIcon.appiconset/appstore.png" "$work/thumbnail.png"
+swiftc -O -swift-version 5 "$app/GalleryThumbnailLoader.swift" "$work"/Baseline*.swift "$app/TraceMetadata.swift" "$app/GalleryRecord.swift" \
     FootprintCapture27/QualityTests/GalleryBenchmark.swift -o "$work/benchmark"
 cd "$work"
 ./benchmark

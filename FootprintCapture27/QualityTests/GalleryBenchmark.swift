@@ -1,4 +1,4 @@
-// Run via run-gallery-benchmark.sh. Times list data only, excluding UI and image decoding.
+// Run via run-gallery-benchmark.sh. Times list data and cache hits, excluding UI and image decoding.
 import CoreLocation
 import Foundation
 
@@ -61,6 +61,38 @@ enum GalleryBenchmark {
         return (newest.map(\.id), animal.map(\.id), split - start, end - split)
     }
 
+    // Include the same actor hop as a SwiftUI caller. Only time cache hits.
+    static func thumbnails(_ url: URL) async -> ([Double], [Double]) {
+        let old = BaselineThumbnailLoader(), current = GalleryThumbnailLoader()
+        let first = await old.thumbnail(for: url, maxPixelSize: 80)
+        let second = await current.thumbnail(for: url, maxPixelSize: 80)
+        precondition(first?.width == 80 && second?.width == 80)
+        func measure(baseline: Bool) async -> Double {
+            let start = nowMS
+            for _ in 0..<1_000 {
+                if baseline {
+                    let image = await old.thumbnail(for: url, maxPixelSize: 80)
+                    precondition(image === first)
+                } else {
+                    let image = await current.thumbnail(for: url, maxPixelSize: 80)
+                    precondition(image === second)
+                }
+            }
+            return nowMS - start
+        }
+        var before = [Double](), after = [Double]()
+        for run in 0..<(warmups + runs) {
+            let oldFirst = run.isMultiple(of: 2)
+            let a = await measure(baseline: oldFirst)
+            let b = await measure(baseline: !oldFirst)
+            if run >= warmups {
+                before.append(oldFirst ? a : b)
+                after.append(oldFirst ? b : a)
+            }
+        }
+        return (before, after)
+    }
+
     static func main() async throws {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("fixtures", isDirectory: true)
         try createFixtures(in: root)
@@ -82,5 +114,7 @@ enum GalleryBenchmark {
         print("合成 \(count)件 × \(shots)枚。予熱\(warmups)回後の\(runs)回の中央値（ms）。描画・画像デコードを除く")
         print("一覧データ作成  \(median(before.map(\.loadMS))) → \(median(after.map(\.loadMS)))")
         print("動物種別に変更  \(median(before.map(\.sortMS))) → \(median(after.map(\.sortMS)))")
+        let (oldCache, newCache) = await thumbnails(URL(fileURLWithPath: "thumbnail.png"))
+        print("サムネイルのキャッシュ照合1,000回  \(median(oldCache)) → \(median(newCache))")
     }
 }
