@@ -94,6 +94,7 @@
 		E89A88D12DFBBA570044AF22 /* TraceMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */; };
 		DA9900100026112000000008 /* FootprintAnnotationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000009 /* FootprintAnnotationStore.swift */; };
 		DA9900100026112000000006 /* PointCloudPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000007 /* PointCloudPreview.swift */; };
+		DA9900100026121500000006 /* ReconstructionCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026121500000007 /* ReconstructionCloud.swift */; };
 		DA9900100026112000000004 /* ScanLocationRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000005 /* ScanLocationRequest.swift */; };
 		DA9900100026112000000002 /* GalleryThumbnailLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000003 /* GalleryThumbnailLoader.swift */; };
 		DA9900100026112000000000 /* GalleryRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000001 /* GalleryRecord.swift */; };
@@ -203,6 +204,7 @@
 		E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraceMetadata.swift; sourceTree = "<group>"; };
 		DA9900100026112000000009 /* FootprintAnnotationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FootprintAnnotationStore.swift; sourceTree = "<group>"; };
 		DA9900100026112000000007 /* PointCloudPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudPreview.swift; sourceTree = "<group>"; };
+		DA9900100026121500000007 /* ReconstructionCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconstructionCloud.swift; sourceTree = "<group>"; };
 		DA9900100026112000000005 /* ScanLocationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLocationRequest.swift; sourceTree = "<group>"; };
 		DA9900100026112000000003 /* GalleryThumbnailLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryThumbnailLoader.swift; sourceTree = "<group>"; };
 		DA9900100026112000000001 /* GalleryRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryRecord.swift; sourceTree = "<group>"; };
@@ -263,6 +265,7 @@
 				E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */,
 				DA9900100026112000000009 /* FootprintAnnotationStore.swift */,
 				DA9900100026112000000007 /* PointCloudPreview.swift */,
+				DA9900100026121500000007 /* ReconstructionCloud.swift */,
 				DA9900100026112000000005 /* ScanLocationRequest.swift */,
 				DA9900100026112000000003 /* GalleryThumbnailLoader.swift */,
 				DA9900100026112000000001 /* GalleryRecord.swift */,
@@ -583,6 +586,7 @@
 				E89A88D12DFBBA570044AF22 /* TraceMetadata.swift in Sources */,
 				DA9900100026112000000008 /* FootprintAnnotationStore.swift in Sources */,
 				DA9900100026112000000006 /* PointCloudPreview.swift in Sources */,
+				DA9900100026121500000006 /* ReconstructionCloud.swift in Sources */,
 				DA9900100026112000000004 /* ScanLocationRequest.swift in Sources */,
 				DA9900100026112000000002 /* GalleryThumbnailLoader.swift in Sources */,
 				DA9900100026112000000000 /* GalleryRecord.swift in Sources */,

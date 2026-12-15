@@ -124,7 +124,7 @@ struct SessionDetailView: View {
                 hasModel: detail.modelURL != nil,
                 isReconstructing: reconstruction.isRunning,
                 modelURL: detail.modelURL,
-                pointCloudType: detail.pointCloudType,
+                clouds: detail.clouds,
                 captureFolderURL: captureFolderURL,
                 showModel: $showModel,
                 onGenerateModel: startReconstruction,
@@ -155,9 +155,11 @@ struct SessionDetailView: View {
         guard detail?.folder == captureFolderURL, detail?.modelURL == nil else { return }
         reconstruction.start(in: captureFolderURL) { modelURL in
             self.detail?.modelURL = modelURL
-            let cloudURL = captureFolderURL.appendingPathComponent(CaptureFolderManager.pointCloudFileName)
-            if self.detail?.pointCloudType != .research, FileManager.default.fileExists(atPath: cloudURL.path) {
-                self.detail?.pointCloudType = .enhanced
+            let folder = captureFolderURL
+            Task {
+                let updated = await SessionDetailData.load(from: folder)
+                guard self.detail?.folder == folder, self.detail?.modelURL == modelURL else { return }
+                self.detail?.clouds = updated.clouds
             }
             onModelGenerated?()
         }

@@ -5,6 +5,7 @@
 // /tmp/cloud-checks --fixture /tmp/cloud-checks.ply
 // /usr/bin/time -l /tmp/cloud-checks --legacy /tmp/cloud-checks.ply
 // /usr/bin/time -l /tmp/cloud-checks --preview /tmp/cloud-checks.ply
+// /usr/bin/time -l /tmp/cloud-checks --detail /tmp/cloud-checks.ply
 import Foundation
 
 @main
@@ -132,10 +133,11 @@ struct PointCloudChecks {
             let parsed = legacyParse(data)
             precondition(parsed.0.count == count && parsed.1.count == count)
             print("legacy:", parsed.0.count, "points,", start.duration(to: .now))
-        case "--preview":
-            let result = try await PointCloudReader().load(from: url, limit: 50_000)
-            precondition(result.validCount == count && result.points.count == 50_000)
-            print("preview:", result.validCount, "points,", result.points.count, "displayed,", start.duration(to: .now))
+        case "--preview", "--detail":
+            let limit = mode == "--detail" ? PointCloudPreview.detailedLimit() : 50_000
+            let result = try await PointCloudReader().load(from: url, limit: limit)
+            precondition(result.validCount == count && result.points.count == min(count, limit))
+            print(mode, result.validCount, "points,", result.points.count, "displayed,", start.duration(to: .now))
         default: preconditionFailure("Unknown mode")
         }
     }

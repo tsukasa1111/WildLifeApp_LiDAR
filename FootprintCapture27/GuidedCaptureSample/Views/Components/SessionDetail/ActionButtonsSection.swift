@@ -5,7 +5,7 @@ struct ActionButtonsSection: View {
     let hasModel: Bool
     let isReconstructing: Bool
     let modelURL: URL?
-    let pointCloudType: PointCloudType?
+    let clouds: [ReconstructionCloud]
     let captureFolderURL: URL
     @Binding var showModel: Bool
     let onGenerateModel: () -> Void
@@ -38,7 +38,7 @@ struct ActionButtonsSection: View {
                     .buttonStyle(.borderedProminent)
                 }
 
-                if pointCloudType != nil {
+                if !clouds.isEmpty {
                     Button { showPointCloud = true } label: {
                         Label("点群データを表示", systemImage: "cube.transparent.fill")
                             .frame(maxWidth: .infinity)
@@ -64,9 +64,9 @@ struct ActionButtonsSection: View {
             }
         }
         .sheet(isPresented: $showPointCloud) {
-            if let pointCloudType {
+            if let first = clouds.first {
                 NavigationStack {
-                    SimplePointCloudView(captureFolderURL: captureFolderURL, pointCloudType: pointCloudType)
+                    SimplePointCloudView(sources: clouds, initialSource: first)
                         .navigationTitle("点群データ")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {

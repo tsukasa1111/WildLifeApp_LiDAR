@@ -10,7 +10,7 @@ struct SessionDetailData {
     let folder: URL
     let images: [URL]
     var modelURL: URL?
-    var pointCloudType: PointCloudType?
+    var clouds: [ReconstructionCloud]
     var metadata: TraceMetadata?
     let metadataReadFailed: Bool
     let location: CLLocation?
@@ -38,15 +38,12 @@ struct SessionDetailData {
             metadataReadFailed = true
         }
 
-        let priority: [PointCloudType] = [.research, .enhanced, .standard, .traditional]
-        let pointCloudType = priority.first {
-            let file = folder.appendingPathComponent($0.rawValue)
-            return (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-        }
+        let model = GalleryRecord.modelURL(in: folder)
+        let clouds = ReconstructionCloud.sources(in: folder, model: model)
         let sourceLocation = metadata == nil ? savedLocation(in: folder) : metadata?.location
         let location = sourceLocation.flatMap { CLLocationCoordinate2DIsValid($0.coordinate) ? $0 : nil }
-        return Self(folder: folder, images: images, modelURL: GalleryRecord.modelURL(in: folder),
-                    pointCloudType: pointCloudType, metadata: metadata,
+        return Self(folder: folder, images: images, modelURL: model,
+                    clouds: clouds, metadata: metadata,
                     metadataReadFailed: metadataReadFailed, location: location)
     }
 

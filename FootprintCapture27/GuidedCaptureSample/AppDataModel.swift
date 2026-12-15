@@ -521,7 +521,7 @@ extension AppDataModel {
             case .viewing:
                 photogrammetrySession = nil
 
-                removeCheckpointFolder()
+                releaseReconstructionCache()
             case .failed:
                 logger.error("App failed state error=\(String(describing: self.error))")
                 // We will show error screen here
@@ -539,12 +539,11 @@ extension AppDataModel {
         }
     }
 
-    private func removeCheckpointFolder() {
-        // Remove checkpoint folder to free up space now that the model is generated.
-        if let checkpointFolder = captureFolderManager?.checkpointFolder {
-            DispatchQueue.global(qos: .background).async {
-                try? FileManager.default.removeItem(at: checkpointFolder)
-            }
+    private func releaseReconstructionCache() {
+        guard let checkpoint = captureFolderManager?.checkpointFolder else { return }
+        DispatchQueue.global(qos: .background).async {
+            do { try ReconstructionCloud.releaseCache(in: checkpoint) }
+            catch { logger.warning("Could not clear reconstruction cache: \(error)") }
         }
     }
 

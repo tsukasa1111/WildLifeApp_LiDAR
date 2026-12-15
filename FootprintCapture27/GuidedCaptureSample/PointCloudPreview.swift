@@ -7,6 +7,12 @@ struct PointCloudPreview: Sendable {
     let points: [SIMD3<Float>]
     let colors: [SIMD3<Float>]
 
+    // Enough for a 400k reconstruction on all devices. Keep a separate
+    // lightweight mode for thermal or memory pressure and very large inputs.
+    static func detailedLimit(for memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
+        memory >= 6_000_000_000 ? 1_000_000 : 500_000
+    }
+
     static func displayLimit(for memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
         switch memory {
         case 8_000_000_000...: return 50_000
