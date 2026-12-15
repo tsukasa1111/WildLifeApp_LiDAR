@@ -35,6 +35,7 @@ struct PointCloud3DView: UIViewRepresentable {
         view.scene = scene
         view.pointOfView = scene.rootNode.childNode(withName: "camera", recursively: false)
         view.defaultCameraController.target = context.coordinator.target
+        view.setNeedsDisplay()
     }
 }
 #endif
@@ -68,9 +69,8 @@ final class PointCloudScene {
         }
         guard !positions.isEmpty, positions.count == rgb.count else { return scene }
 
-        // nil index data draws each vertex once in order, without an index buffer.
-        let element = SCNGeometryElement(data: nil, primitiveType: .point,
-                                         primitiveCount: positions.count, bytesPerIndex: MemoryLayout<UInt32>.size)
+        // Give the point primitive an explicit index for every retained vertex.
+        let element = SCNGeometryElement(indices: Array(0..<UInt32(positions.count)), primitiveType: .point)
         element.pointSize = 0.003
         element.minimumPointScreenSpaceRadius = 1
         element.maximumPointScreenSpaceRadius = 4

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class GalleryUITests: XCTestCase {
     // CI installs a single deer capture in the simulator's Documents folder.
@@ -58,7 +59,7 @@ final class GalleryUITests: XCTestCase {
         pointCloud.tap()
         XCTAssertTrue(app.staticTexts["400,000点"].waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["全点を表示中"].exists)
-        attachScreen("cloud")
+        verifyRenderedCloud()
         app.buttons["軽量"].tap()
         let sampled = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "点を抽出して表示")).firstMatch
         XCTAssertTrue(sampled.waitForExistence(timeout: 60))
@@ -150,6 +151,48 @@ final class GalleryUITests: XCTestCase {
         app.buttons["キャンセル"].tap()
         app.navigationBars["足跡画像確認"].buttons["閉じる"].tap()
         XCTAssertTrue(app.navigationBars["キャプチャ詳細"].waitForExistence(timeout: 5))
+    }
+
+    // The count appears before SceneKit has submitted its first frame. Wait
+    // for the fixture's cyan surface, not just the surrounding SwiftUI controls.
+    private func verifyRenderedCloud() {
+        let deadline = ProcessInfo.processInfo.systemUptime + 30
+        repeat {
+            let shot = XCUIScreen.main.screenshot()
+            if let image = shot.image.cgImage, hasCloudPixels(image) {
+                let attachment = XCTAttachment(screenshot: shot)
+                attachment.name = "cloud"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        attachScreen("cloud-blank")
+        XCTFail("40万点の件数表示後も、点群の色が描画領域に現れませんでした。")
+    }
+
+    private func hasCloudPixels(_ image: CGImage) -> Bool {
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        pixels.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: width, height: height,
+                                    bitsPerComponent: 8, bytesPerRow: width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        var count = 0
+        for y in stride(from: height * 44 / 100, to: height * 80 / 100, by: 3) {
+            for x in stride(from: width / 9, to: width * 8 / 9, by: 3) {
+                let offset = (y * width + x) * 4
+                let red = Int(pixels[offset])
+                let green = Int(pixels[offset + 1])
+                let blue = Int(pixels[offset + 2])
+                if blue > 100 && green > 55 && blue > red + 25 { count += 1 }
+            }
+        }
+        return count > 250
     }
 
     private func attachScreen(_ name: String) {
