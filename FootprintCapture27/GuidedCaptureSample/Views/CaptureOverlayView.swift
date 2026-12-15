@@ -13,6 +13,29 @@ import simd
 
 private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem, category: "CaptureOverlayView")
 
+@MainActor
+enum CaptureShotPolicy {
+    static let targetCount = 50
+
+    static func shouldFinish(_ session: ObjectCaptureSession) -> Bool {
+        session.state == .capturing && session.numberOfShotsTaken >= targetCount
+    }
+
+    static func isCollecting(_ session: ObjectCaptureSession) -> Bool {
+        session.state == .capturing && !session.isPaused && session.numberOfShotsTaken < targetCount
+    }
+
+    static func canRequest(_ session: ObjectCaptureSession) -> Bool {
+        isCollecting(session) && session.canRequestImageCapture
+    }
+
+    // Recheck at the moment of the request, including taps while the button updates.
+    static func requestIfPossible(_ session: ObjectCaptureSession) {
+        guard canRequest(session) else { return }
+        session.requestImageCapture()
+    }
+}
+
 struct CaptureOverlayView: View {
     @EnvironmentObject var appModel: AppDataModel
     var session: ObjectCaptureSession
@@ -25,7 +48,6 @@ struct CaptureOverlayView: View {
     @State private var hasDetectionFailed = false
     @State private var showTutorialView = false
     @State private var deviceOrientation: UIDeviceOrientation = UIDevice.current.orientation
-    @State private var captureTimer: Timer?
 
     var body: some View {
         ZStack {
@@ -35,7 +57,7 @@ struct CaptureOverlayView: View {
                 VStack(spacing: 20) {
                         // 撮影進捗プログレスバー
                         if session.state == .capturing {
-                            CaptureProgressBar(session: session)
+                            CaptureProgressBar(currentCount: session.numberOfShotsTaken)
                             CaptureStatusIndicator(session: session)
                         }
                         
@@ -70,17 +92,19 @@ struct CaptureOverlayView: View {
                         }
                     }
                 }
-                .onAppear {
-                    startFrequentCapture()
-                }
-                .onDisappear {
-                    captureTimer?.invalidate()
-                    captureTimer = nil
+                .task(id: CaptureShotPolicy.isCollecting(session)) {
+                    while CaptureShotPolicy.isCollecting(session) {
+                        do {
+                            try await Task.sleep(for: .milliseconds(300))
+                        } catch {
+                            return
+                        }
+                        guard !Task.isCancelled else { return }
+                        CaptureShotPolicy.requestIfPossible(session)
+                    }
                 }
                 .onChange(of: session.state) { _, newState in
                     if newState == .capturing {
-                        startFrequentCapture()
-                        
                         if !appModel.tutorialPlayedOnce {
                             // Start the tutorial video which will pause the capture while visible.
                             withAnimation {
@@ -101,31 +125,6 @@ struct CaptureOverlayView: View {
         return showTutorialView || (session.cameraTracking == .normal && !session.isPaused)
     }
     
-    private func startFrequentCapture() {
-        // 既存のタイマーをクリア
-        captureTimer?.invalidate()
-        
-        // スキャン中のみ頻繁キャプチャを実行
-        guard session.state == .capturing else { return }
-        
-        // TODO: isAutoCaptureEnabled プロパティが利用できないため一時的に無効化
-        // session.isAutoCaptureEnabled = true
-        
-        // さらに手動キャプチャも併用して最大頻度にする
-        let captureSession = session
-        captureTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { timer in
-            Task { @MainActor in
-                guard captureSession.state == .capturing else {
-                    timer.invalidate()
-                    return
-                }
-                guard !captureSession.isPaused else { return }
-                captureSession.requestImageCapture()
-            }
-        }
-    }
-    
-
     private var tutorialURL: URL? {
         let interfaceIdiom = UIDevice.current.userInterfaceIdiom
         var videoName: String? = nil
@@ -316,16 +315,10 @@ extension OverlayButtons {
 }
 
 // MARK: - 撮影進捗プログレスバー
-private struct CaptureProgressBar: View {
-    var session: ObjectCaptureSession
+struct CaptureProgressBar: View {
+    let currentCount: Int
     
-    private var currentCount: Int {
-        session.numberOfShotsTaken
-    }
-    
-    private var targetCount: Int {
-        50  // 50枚が目標
-    }
+    private var targetCount: Int { CaptureShotPolicy.targetCount }
     
     private var progress: Double {
         min(Double(currentCount) / Double(targetCount), 1.0)
@@ -344,14 +337,14 @@ private struct CaptureProgressBar: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("撮影進捗")
+                Text("自動撮影")
                     .font(.headline)
                     .foregroundColor(.white)
                     .fontWeight(.medium)
                 
                 Spacer()
                 
-                Text("\(currentCount)/\(targetCount)枚")
+                Text("\(currentCount) / \(targetCount) 枚")
                     .font(.headline)
                     .foregroundColor(.white)
                     .fontWeight(.bold)
@@ -376,13 +369,15 @@ private struct CaptureProgressBar: View {
             .frame(height: 8)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 10)
+        .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 12)
                 .fill(.ultraThinMaterial.opacity(0.8))
                 .environment(\.colorScheme, .dark)
         )
-        .padding(.horizontal, 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("自動撮影")
+        .accessibilityValue("\(targetCount)枚中\(currentCount)枚")
     }
 }
 
@@ -435,14 +430,7 @@ private struct CaptureStatusIndicator: View {
             
             Spacer()
             
-            // 撮影間隔表示
-            Text("0.3秒間隔")
-                .font(.caption)
-                .foregroundColor(.white.opacity(0.8))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 2)
-                .background(Color.black.opacity(0.3))
-                .cornerRadius(4)
+
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)

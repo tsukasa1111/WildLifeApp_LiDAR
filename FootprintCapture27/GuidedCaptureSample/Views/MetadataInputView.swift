@@ -5,9 +5,6 @@ Metadata Input View
 
 import SwiftUI
 import CoreLocation
-import os
-
-private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem, category: "MetadataInputView")
 
 struct MetadataInputView: View {
     @EnvironmentObject var appModel: AppDataModel
@@ -34,11 +31,11 @@ struct MetadataInputView: View {
     
     // 位置情報表示用のcomputed properties
     private var hasValidLocation: Bool {
-        return appModel.currentLocation != nil || appModel.scanStartLocation != nil
+        return appModel.scanStartLocation != nil
     }
     
     private var displayLocation: CLLocation? {
-        return appModel.scanStartLocation ?? appModel.currentLocation
+        return appModel.scanStartLocation
     }
     
     private var locationIcon: String {
@@ -62,64 +59,43 @@ struct MetadataInputView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    headerSection
                     footprintPresenceSection
                     
                     if viewModel.hasFootprint {
                         withFootprintSection
-                    } else {
-                        withoutFootprintSection
                     }
                     
                     commonSection
-                    footerSection
+                    validationSection
                 }
-                .padding(.horizontal, 16)
+                .padding(16)
             }
-            .navigationTitle(viewModel.hasFootprint ? "🐾 痕跡情報記録" : "📍 調査地点記録")
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(viewModel.hasFootprint ? "痕跡の記録" : "調査地点の記録")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(viewModel.isSaving ? "保存中…" : "保存") {
+                        Task { await saveWithViewModel() }
+                    }
+                    .disabled(!viewModel.isValidInput || viewModel.isSaving)
+                }
+            }
         }
         .sheet(isPresented: $viewModel.showingFootprintAnnotation) {
-            if let image = viewModel.thumbnailImage {
-                if let captureFolderManager = appModel.captureFolderManager {
-                    FootprintAnnotationView(
-                        captureImage: image,
-                        captureFolderManager: captureFolderManager,
-                        sourceImageName: viewModel.availableImages.indices.contains(viewModel.selectedImageIndex)
-                            ? viewModel.availableImages[viewModel.selectedImageIndex].lastPathComponent : nil
-                    )
-                    .onDisappear {
-                        viewModel.checkAnnotationCompletion(appModel: appModel)
-                    }
-                } else {
-                    Text("キャプチャフォルダが見つかりません")
-                        .foregroundColor(.red)
-                }
-            } else if viewModel.isLoadingThumbnail {
-                VStack {
-                    ProgressView()
-                        .scaleEffect(1.5)
-                    Text("画像を読み込んでいます...")
-                        .padding(.top)
-                }
+            if let url = viewModel.selectedImageURL, let manager = appModel.captureFolderManager {
+                FootprintEditorSheet(
+                    sourceURL: url,
+                    captureFolderManager: manager,
+                    legacySourceImageName: viewModel.availableImages.prefix(3).last?.lastPathComponent,
+                    onSaveComplete: { viewModel.refreshMarkup(in: manager) }
+                )
+                .id(url)
             } else {
-                VStack {
-                    Text("画像の読み込みに失敗しました")
-                        .foregroundColor(.red)
-                    Button("再試行") {
-                        viewModel.loadThumbnailImageSynchronously(appModel: appModel)
-                    }
-                    .padding(.top)
-                }
-                .onAppear {
-                    logger.log("Auto-retrying image load...")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        viewModel.loadThumbnailImageSynchronously(appModel: appModel)
-                    }
-                }
+                ContentUnavailableView("写真が見つかりません", systemImage: "photo")
             }
         }
         .alert("入力エラー", isPresented: $viewModel.showValidationError) {
@@ -133,169 +109,28 @@ struct MetadataInputView: View {
             ImageSelectorView(
                 availableImages: viewModel.availableImages,
                 selectedIndex: $viewModel.selectedImageIndex,
-                onSelectionChanged: { newIndex in
-                    viewModel.selectedImageIndex = newIndex
-                    viewModel.loadThumbnailImage(appModel: appModel) // 選択が変更されたら画像を再読み込み
-                }
+                markedImageName: viewModel.markedImageName
             )
         }
-        .onAppear {
-            logger.log("MetadataInputView appeared")
-            
-            // 利用可能な画像リストを読み込み
-            viewModel.loadAvailableImages(appModel: appModel)
-            
-            // 足跡ありの場合のみ画像を事前読み込み
-            if viewModel.hasFootprint {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    viewModel.loadThumbnailImage(appModel: appModel)
-                    viewModel.checkAnnotationCompletion(appModel: appModel)
-                }
-            }
-        }
-        .onChange(of: viewModel.hasFootprint) { _, newValue in
-            if newValue {
-                // 足跡ありに変更された場合は画像を読み込み
-                viewModel.loadThumbnailImage(appModel: appModel)
-                viewModel.checkAnnotationCompletion(appModel: appModel)
-            } else {
-                // 足跡なしに変更された場合はアノテーション状態をリセット
-                viewModel.hasCompletedAnnotation = false
-            }
+        .task(id: appModel.captureFolderManager?.captureFolder) {
+            await viewModel.loadAvailableImages(appModel: appModel)
         }
     }
-    
+
     // MARK: - View Components
     
-    private var headerSection: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: viewModel.hasFootprint ? [Color.blue.opacity(0.2), Color.green.opacity(0.1)] : [Color.orange.opacity(0.2), Color.purple.opacity(0.1)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 80, height: 80)
-                
-                Image(systemName: viewModel.hasFootprint ? "pawprint.fill" : "mappin.circle.fill")
-                    .font(.system(size: 36, weight: .medium))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: viewModel.hasFootprint ? [.blue, .green] : [.orange, .purple],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            }
-            
-            VStack(spacing: 8) {
-                Text(viewModel.hasFootprint ? "痕跡の詳細情報" : "調査地点の記録")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.primary)
-                
-                Text(viewModel.hasFootprint ? "発見した動物痕跡の情報を記録してください" : "動物痕跡が見つからなかった地点の環境情報を記録してください")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
-            }
-        }
-        .padding(.top, 20)
-    }
-    
     private var footprintPresenceSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image(systemName: "questionmark.circle.fill")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.blue)
-                    .frame(width: 24, height: 24)
-                
-                Text("調査結果")
-                    .font(.headline)
-                    .fontWeight(.medium)
-                    .foregroundColor(.primary)
-                
-                Spacer()
-                
-                Text("必須")
-                    .font(.caption2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.blue)
-                    .cornerRadius(4)
+        VStack(alignment: .leading, spacing: 10) {
+            Label("調査結果", systemImage: "pawprint.fill")
+                .font(.headline)
+            Picker("調査結果", selection: $viewModel.hasFootprint) {
+                Text("足跡あり").tag(true)
+                Text("足跡なし").tag(false)
             }
-            
-            VStack(spacing: 12) {
-                footprintPresenceButton(hasFootprint: true)
-                footprintPresenceButton(hasFootprint: false)
-            }
+            .pickerStyle(.segmented)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color(UIColor.secondarySystemBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.blue.opacity(0.3), lineWidth: 1)
-                )
-        )
     }
-    
-    private func footprintPresenceButton(hasFootprint footprintPresent: Bool) -> some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                viewModel.hasFootprint = footprintPresent
-            }
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(footprintPresent == viewModel.hasFootprint ? Color.blue.opacity(0.1) : Color(UIColor.systemGray6))
-                        .frame(width: 50, height: 50)
-                    
-                    Text(footprintPresent ? "🐾" : "🔍")
-                        .font(.system(size: 24))
-                }
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(footprintPresent ? "足跡あり" : "足跡なし")
-                        .font(.headline)
-                        .fontWeight(.medium)
-                        .foregroundColor(footprintPresent == viewModel.hasFootprint ? .primary : .secondary)
-                    
-                    Text(footprintPresent ? "動物の痕跡を発見" : "痕跡は見つからず")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                
-                Spacer()
-                
-                if footprintPresent == viewModel.hasFootprint {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(.blue)
-                }
-            }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(footprintPresent == viewModel.hasFootprint ? Color.blue.opacity(0.05) : Color(UIColor.systemBackground))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(footprintPresent == viewModel.hasFootprint ? Color.blue.opacity(0.3) : Color(UIColor.systemGray4), lineWidth: 1)
-                    )
-            )
-        }
-        .buttonStyle(PlainButtonStyle())
-    }
-    
+
     // 足跡ありの場合の詳細入力セクション
     private var withFootprintSection: some View {
         VStack(spacing: 20) {
@@ -304,41 +139,6 @@ struct MetadataInputView: View {
                 otherAnimalCard
             }
             footprintAnnotationCard
-        }
-    }
-    
-    // 足跡なしの場合の簡易入力セクション
-    private var withoutFootprintSection: some View {
-        VStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.orange)
-                        .frame(width: 24, height: 24)
-                    
-                    Text("簡易記録")
-                        .font(.headline)
-                        .fontWeight(.medium)
-                        .foregroundColor(.primary)
-                    
-                    Spacer()
-                }
-                
-                Text("足跡が見つからなかった地点の環境情報を記録します。動物の種類や詳細なアノテーションは不要です。")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(Color.orange.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(Color.orange.opacity(0.3), lineWidth: 1)
-                    )
-            )
         }
     }
     
@@ -383,7 +183,6 @@ struct MetadataInputView: View {
                 }
             }
         }
-        .disabled(viewModel.isLoadingThumbnail)
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16)
@@ -434,6 +233,7 @@ struct MetadataInputView: View {
             )
         }
         .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(viewModel.animalType == type.0 ? .isSelected : [])
     }
     
     private var otherAnimalCard: some View {
@@ -452,6 +252,9 @@ struct MetadataInputView: View {
                             .stroke(viewModel.otherAnimal.count > 20 ? Color.red : Color.clear, lineWidth: 1)
                     )
                 
+                if viewModel.otherAnimal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("動物名を入力してください").font(.caption).foregroundStyle(.secondary)
+                }
                 Text("\(viewModel.otherAnimal.count)/20")
                     .font(.caption)
                     .foregroundColor(viewModel.otherAnimal.count > 20 ? .red : .secondary)
@@ -487,79 +290,55 @@ struct MetadataInputView: View {
                     .cornerRadius(4)
             }
             
-            Button(action: {
-                viewModel.openFootprintAnnotation()
-            }) {
-                HStack {
-                    Image(systemName: viewModel.hasCompletedAnnotation ? "checkmark.circle.fill" : "location.magnifyingglass")
-                        .font(.system(size: 20))
-                        .foregroundColor(viewModel.hasCompletedAnnotation ? .green : .blue)
-                    
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(viewModel.hasCompletedAnnotation ? "足跡位置設定済み" : "必要に応じて足跡位置を設定")
-                            .font(.headline)
-                            .foregroundColor(viewModel.hasCompletedAnnotation ? .green : .primary)
-                        
-                        Text(viewModel.hasCompletedAnnotation ? "画像上に足跡がマークされています" : "保存は位置マークなしでも可能です")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+            if viewModel.isLoadingImages {
+                ProgressView("撮影した写真を確認しています…")
+            } else if let url = viewModel.selectedImageURL {
+                Button {
+                    viewModel.showingFootprintAnnotation = true
+                } label: {
+                    HStack(spacing: 12) {
+                        LocalImageThumbnail(url: url, size: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("写真 \(viewModel.selectedImageIndex + 1) / \(viewModel.availableImages.count)")
+                                .font(.headline.monospacedDigit())
+                            if viewModel.hasCompletedAnnotation {
+                                Label("印を編集", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                            } else {
+                                Text("足跡をマーク")
+                                    .foregroundStyle(.blue)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.secondary)
                     }
-                    
-                    Spacer()
-                    
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.secondary)
+                    .contentShape(Rectangle())
                 }
-                .padding(16)
-                .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(viewModel.hasCompletedAnnotation ? Color.green.opacity(0.05) : Color(UIColor.systemBackground))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(viewModel.hasCompletedAnnotation ? Color.green.opacity(0.3) : Color.blue.opacity(0.2), lineWidth: 1)
-                            )
-                )
-            }
-            .buttonStyle(PlainButtonStyle())
-            .disabled(viewModel.isLoadingThumbnail || viewModel.availableImages.isEmpty)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("record.markPhoto")
 
-            if viewModel.availableImages.isEmpty {
+                if !viewModel.hasCompletedAnnotation,
+                   let savedIndex = viewModel.availableImages.firstIndex(where: { $0.lastPathComponent == viewModel.markedImageName }) {
+                    Text("写真 \(savedIndex + 1) に印が保存されています。別の写真に保存すると、以前の印が置き換わります。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button {
+                    viewModel.showImageSelector = true
+                } label: {
+                    Label("画像を選択", systemImage: "photo.stack")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.bordered)
+            } else {
                 Text("撮影画像がないため、足跡位置を設定できません")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
-            
-            // 画像選択ボタン
-            HStack {
-                Text("使用する画像:")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                
-                Spacer()
-                
-                Button(action: {
-                    viewModel.showImageSelector = true
-                }) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "photo.stack")
-                            .font(.system(size: 14))
-                        Text("画像\(viewModel.selectedImageIndex + 1)を選択")
-                            .font(.subheadline)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 12))
-                    }
-                    .foregroundColor(.blue)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.blue.opacity(0.1))
-                    )
-                }
-                .disabled(viewModel.availableImages.isEmpty)
-            }
-            .padding(.top, 8)
         }
         .padding(16)
         .background(
@@ -621,6 +400,17 @@ struct MetadataInputView: View {
                     )
             )
         }
+        .overlay(alignment: .topTrailing) {
+            if viewModel.weather == option.0 {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.tint)
+                    .padding(4)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(viewModel.weather == option.0 ? .isSelected : [])
         .buttonStyle(PlainButtonStyle())
     }
     
@@ -677,6 +467,17 @@ struct MetadataInputView: View {
                     )
             )
         }
+        .overlay(alignment: .topTrailing) {
+            if viewModel.softness == option.0 {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.tint)
+                    .padding(4)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(viewModel.softness == option.0 ? .isSelected : [])
         .buttonStyle(PlainButtonStyle())
     }
     
@@ -765,6 +566,7 @@ struct MetadataInputView: View {
             
             VStack(alignment: .trailing, spacing: 4) {
                 TextEditor(text: $viewModel.notes)
+                    .accessibilityLabel("メモ")
                     .frame(minHeight: 80)
                     .padding(8)
                     .background(Color(UIColor.systemBackground))
@@ -786,7 +588,7 @@ struct MetadataInputView: View {
         )
     }
     
-    private var footerSection: some View {
+    private var validationSection: some View {
         VStack(spacing: 16) {
             if !viewModel.validationErrors.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -829,33 +631,7 @@ struct MetadataInputView: View {
                 )
             }
             
-            Button(action: { Task { await saveWithViewModel() } }) {
-                HStack {
-                    if viewModel.isSaving {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                            .scaleEffect(0.8)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 16, weight: .medium))
-                    }
-                    
-                    Text(viewModel.isSaving ? "保存中..." : "保存")
-                        .font(.headline)
-                        .fontWeight(.medium)
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(viewModel.isValidInput ? Color.blue : Color.gray)
-                )
-            }
-            .disabled(!viewModel.isValidInput || viewModel.isSaving)
-            .buttonStyle(PlainButtonStyle())
-            
-            Spacer(minLength: 20)
+
         }
     }
     

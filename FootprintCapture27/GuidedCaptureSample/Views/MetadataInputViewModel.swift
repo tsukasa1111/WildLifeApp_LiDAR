@@ -15,13 +15,21 @@ final class MetadataInputViewModel: ObservableObject {
     // Footprint-specific
     @Published var animalType: String = "イノシシ"
     @Published var otherAnimal: String = ""
-    @Published var hasCompletedAnnotation = false
     @Published var showingFootprintAnnotation = false
-    @Published var thumbnailImage: UIImage?
-    @Published var isLoadingThumbnail = false
-    @Published var selectedImageIndex: Int = 2
-    @Published var availableImages: [URL] = []
+    @Published var selectedImageIndex = 2
+    @Published private(set) var availableImages: [URL] = []
+    @Published private(set) var isLoadingImages = false
+    @Published private(set) var markedImageName: String?
     @Published var showImageSelector = false
+
+    var selectedImageURL: URL? {
+        availableImages.indices.contains(selectedImageIndex) ? availableImages[selectedImageIndex] : nil
+    }
+
+    var hasCompletedAnnotation: Bool {
+        guard let markedImageName else { return false }
+        return selectedImageURL?.lastPathComponent == markedImageName
+    }
 
     // Validation UI
     @Published var showValidationError: Bool = false
@@ -70,104 +78,38 @@ final class MetadataInputViewModel: ObservableObject {
     }
 
     // MARK: - Actions
-    func openFootprintAnnotation() {
-        guard hasFootprint else { return }
-        if thumbnailImage == nil { /* defer actual load to view trigger */ }
-        showingFootprintAnnotation = true
-    }
-
-    func loadAvailableImages(appModel: AppDataModel) {
-        guard let cfm = appModel.captureFolderManager else { return }
+    func loadAvailableImages(appModel: AppDataModel) async {
+        availableImages = []
+        markedImageName = nil
+        isLoadingImages = false
+        guard let manager = appModel.captureFolderManager else { return }
+        isLoadingImages = true
         do {
-            let contents = try FileManager.default.contentsOfDirectory(
-                at: cfm.imagesFolder,
-                includingPropertiesForKeys: nil,
-                options: []
-            )
-            availableImages = contents.filter { url in
-                !url.hasDirectoryPath && ["heic", "jpg", "jpeg", "png"].contains(url.pathExtension.lowercased())
-            }.sorted { $0.path < $1.path }
-            if selectedImageIndex >= availableImages.count && !availableImages.isEmpty {
-                selectedImageIndex = availableImages.count - 1
-            }
-            if availableImages.isEmpty { selectedImageIndex = 0 }
-            logger.log("Found \(self.availableImages.count) images, selected index: \(self.selectedImageIndex)")
+            let images = try await Self.listImages(in: manager.captureFolder)
+            guard !Task.isCancelled else { return }
+            availableImages = images
+            refreshMarkup(in: manager)
+            selectedImageIndex = images.firstIndex { $0.lastPathComponent == markedImageName }
+                ?? max(0, min(2, images.count - 1))
         } catch {
+            guard !Task.isCancelled else { return }
             logger.error("Failed to load available images: \(error.localizedDescription)")
-            availableImages = []
         }
+        isLoadingImages = false
     }
 
-    func loadThumbnailImage(appModel: AppDataModel) {
-        guard let cfm = appModel.captureFolderManager else {
-            logger.error("CaptureFolderManager is nil")
-            thumbnailImage = nil
-            isLoadingThumbnail = false
+    private nonisolated static func listImages(in folder: URL) async throws -> [URL] {
+        try GalleryRecord.imageURLs(in: folder)
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    func refreshMarkup(in manager: CaptureFolderManager) {
+        guard manager.hasAnnotatedImage(), let metadata = manager.loadAnnotationMetadata(),
+              !metadata.annotations.isEmpty else {
+            markedImageName = nil
             return
         }
-        isLoadingThumbnail = true
-        thumbnailImage = nil
-        let requestedIndex = selectedImageIndex
-        Task {
-            do {
-                let contents = try FileManager.default.contentsOfDirectory(
-                    at: cfm.imagesFolder,
-                    includingPropertiesForKeys: nil,
-                    options: []
-                )
-                let sorted = contents.filter { url in
-                    !url.hasDirectoryPath && ["heic", "jpg", "jpeg", "png"].contains(url.pathExtension.lowercased())
-                }.sorted { $0.path < $1.path }
-                let chosenURL: URL
-                if requestedIndex >= 0 && requestedIndex < sorted.count {
-                    chosenURL = sorted[requestedIndex]
-                    logger.log("Using selected image \(requestedIndex + 1): \(chosenURL.lastPathComponent)")
-                } else if let last = sorted.last {
-                    chosenURL = last
-                    logger.log("Index out of range, using last image: \(chosenURL.lastPathComponent)")
-                } else {
-                    logger.error("No images found in capture folder")
-                    await MainActor.run {
-                        if self.selectedImageIndex == requestedIndex { self.isLoadingThumbnail = false }
-                    }
-                    return
-                }
-                let data = try Data(contentsOf: chosenURL)
-                guard let uiImage = UIImage(data: data) else {
-                    logger.error("Failed to create UIImage from data")
-                    await MainActor.run {
-                        if self.selectedImageIndex == requestedIndex { self.isLoadingThumbnail = false }
-                    }
-                    return
-                }
-                await MainActor.run {
-                    guard self.selectedImageIndex == requestedIndex else { return }
-                    self.thumbnailImage = uiImage
-                    self.isLoadingThumbnail = false
-                    logger.log("Successfully loaded thumbnail image")
-                }
-            } catch {
-                logger.error("Failed to load thumbnail image: \(error.localizedDescription)")
-                await MainActor.run {
-                    if self.selectedImageIndex == requestedIndex { self.isLoadingThumbnail = false }
-                }
-            }
-        }
-    }
-
-    func loadThumbnailImageSynchronously(appModel: AppDataModel) {
-        logger.log("Loading thumbnail image synchronously...")
-        loadThumbnailImage(appModel: appModel)
-    }
-
-    func checkAnnotationCompletion(appModel: AppDataModel) {
-        guard hasFootprint, let cfm = appModel.captureFolderManager else {
-            hasCompletedAnnotation = false
-            return
-        }
-        hasCompletedAnnotation = cfm.hasAnnotatedImage() &&
-            (cfm.loadAnnotationMetadata()?.annotations.isEmpty == false)
-        logger.log("Annotation completion check: \(self.hasCompletedAnnotation)")
+        markedImageName = metadata.sourceImageName ?? availableImages.prefix(3).last?.lastPathComponent
     }
 
     func saveMetadata(appModel: AppDataModel) async {
@@ -187,7 +129,7 @@ final class MetadataInputViewModel: ObservableObject {
                 weather: weather,
                 substrate: softnessOptions.first(where: { $0.0 == softness })?.2,
                 notes: notes.isEmpty ? nil : notes,
-                location: appModel.scanStartLocation ?? appModel.currentLocation,
+                location: appModel.scanStartLocation,
                 timestamp: Date()
             )
             guard let cfm = appModel.captureFolderManager else {

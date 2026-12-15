@@ -60,8 +60,9 @@ struct BottomOverlayButtons: View, OverlayButtons {
                     default:
                         HStack {
                             Spacer()
-                            AutoCaptureToggle(session: session)
-                            ManualShotButton(session: session)
+                            ManualShotButton(isEnabled: CaptureShotPolicy.canRequest(session)) {
+                                CaptureShotPolicy.requestIfPossible(session)
+                            }
                         }
                 }
             }
@@ -84,46 +85,7 @@ private struct CaptureButton: View {
                 performAction()
             },
             label: {
-                Text(buttonLabel)
-                    .font(.body)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 25)
-                    .padding(.vertical, 20)
-                    .background(
-                        Capsule()
-                            .fill(.thinMaterial.opacity(0.7))
-                            .overlay(
-                                Capsule()
-                                    .stroke(
-                                        LinearGradient(
-                                            gradient: Gradient(colors: [
-                                                Color.blue.opacity(0.9),
-                                                Color.blue.opacity(0.6),
-                                                Color.blue.opacity(0.3)
-                                            ]),
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 2.5
-                                    )
-                            )
-                            .overlay(
-                                Capsule()
-                                    .fill(
-                                        LinearGradient(
-                                            gradient: Gradient(colors: [
-                                                Color.blue.opacity(0.4),
-                                                Color.blue.opacity(0.2)
-                                            ]),
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                            )
-                    )
-                    .environment(\.colorScheme, .dark)
-                    .shadow(color: .blue.opacity(0.6), radius: 15, x: 0, y: 8)
+                CaptureStartLabel(title: buttonLabel)
             })
     }
 
@@ -171,6 +133,53 @@ private struct CaptureButton: View {
             bundle: Bundle.main,
             value: "続ける",
             comment: "Title for the Continue button on the object capture screen.")
+    }
+}
+
+struct CaptureStartLabel: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.body)
+            .fontWeight(.bold)
+            .foregroundColor(.white)
+            .padding(.horizontal, 25)
+            .padding(.vertical, 20)
+            .background(
+                Capsule()
+                    .fill(.thinMaterial.opacity(0.7))
+                    .overlay(
+                        Capsule()
+                            .stroke(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color.blue.opacity(0.9),
+                                        Color.blue.opacity(0.6),
+                                        Color.blue.opacity(0.3)
+                                    ]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 2.5
+                            )
+                    )
+                    .overlay(
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color.blue.opacity(0.4),
+                                        Color.blue.opacity(0.2)
+                                    ]),
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                    )
+            )
+            .environment(\.colorScheme, .dark)
+            .shadow(color: .blue.opacity(0.6), radius: 15, x: 0, y: 8)
     }
 }
 
@@ -238,21 +247,19 @@ private struct ResetBoundingBoxButton: View {
     }
 }
 
-private struct ManualShotButton: View {
-    var session: ObjectCaptureSession
+struct ManualShotButton: View {
+    let isEnabled: Bool
+    let takeShot: () -> Void
 
     var body: some View {
-        Button(
-            action: {
-                session.requestImageCapture()
-            },
-            label: {
-                Text(Image(systemName: "button.programmable"))
-                    .font(.largeTitle)
-                    .foregroundColor(session.canRequestImageCapture ? .white : .gray)
-            }
-        )
-        .disabled(!session.canRequestImageCapture)
+        Button(action: takeShot) {
+            Image(systemName: "camera.circle.fill")
+                .font(.largeTitle)
+                .foregroundStyle(isEnabled ? Color.white : Color.gray)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("写真を1枚撮影")
+        .disabled(!isEnabled)
     }
 }
 
@@ -419,7 +426,7 @@ private struct NumOfImagesButton: View {
                     }
                 Text(String(format: LocalizedString.numOfImages,
                             session.numberOfShotsTaken,
-                            session.maximumNumberOfInputImages))
+                            CaptureShotPolicy.targetCount))
                 .font(.footnote)
                 .fontWidth(.condensed)
                 .fontDesign(.rounded)
@@ -429,13 +436,9 @@ private struct NumOfImagesButton: View {
         })
         .popover(isPresented: $showInfo) {
             VStack(alignment: .leading, spacing: 20) {
-                Label(LocalizedString.photoLimit, systemImage: "photo")
+                Label("自動撮影", systemImage: "photo")
                     .font(.headline)
-                Text(String(format: LocalizedString.createModelLimits,
-                            AppDataModel.minNumImages,
-                            session.maximumNumberOfInputImages))
-                Text(String(format: LocalizedString.captureMore,
-                            session.maximumNumberOfInputImages))
+                Text("\(CaptureShotPolicy.targetCount)枚に達すると自動で撮影を終了します。手動で撮った写真も枚数に含まれます。")
             }
             .foregroundStyle(colorScheme == .light ? .black : .white)
             .padding()
@@ -450,47 +453,5 @@ private struct NumOfImagesButton: View {
             bundle: Bundle.main,
             value: "%d/%d",
             comment: "Images taken over maximum number of images.")
-        static let photoLimit = NSLocalizedString(
-            "Photo limit (Object Capture)",
-            bundle: Bundle.main,
-            value: "写真制限",
-            comment: "Title for photo limit popover.")
-        static let createModelLimits = NSLocalizedString(
-            "To create a model on device you need a minimum of %d images and a maximum of %d images. (Object Capture)",
-            bundle: Bundle.main,
-            value: "デバイスでモデルを作成するには最低%d枚、最大%d枚の写真が必要です。",
-            comment: "Text to explain the photo limits in object capture.")
-        static let captureMore = NSLocalizedString(
-            "You can capture more than %d images and process them on your Mac. (Object Capture)",
-            bundle: Bundle.main,
-            value: "%d枚以上の写真を撮影してMacで処理することもできます。",
-            comment: "Text to explain the photo limit in object capture.")
     }
 }
-
-private struct AutoCaptureToggle: View {
-    var session: ObjectCaptureSession
-
-    var body: some View {
-        // TODO: isAutoCaptureEnabled プロパティが利用できないため一時的に無効化
-        Button(action: {
-            // session.isAutoCaptureEnabled.toggle() // 一時的にコメントアウト
-        }, label: {
-            HStack(spacing: 5) {
-                Image(systemName: "circle.slash.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 15)
-                    .foregroundStyle(.black)
-                Text("自動")
-                    .font(.footnote)
-                    .foregroundStyle(.black)
-            }
-            .padding(.all, 5)
-            .background(.ultraThinMaterial)
-            .background(.clear) // 一時的に常にクリア
-            .cornerRadius(15)
-        })
-    }
-}
-

@@ -3,6 +3,7 @@ import SwiftUI
 struct StatusCard: View {
     let hasModel: Bool
     let isReconstructing: Bool
+    let isCancelling: Bool
     let reconstructionProgress: Double
     let reconstructionError: String?
 
@@ -84,13 +85,17 @@ struct StatusCard: View {
     }
 
     private var statusTitle: String {
+        if isCancelling { return "生成を中止しています" }
         if isReconstructing { return "3Dモデル処理中" }
+        if reconstructionError != nil { return "3Dモデルを生成できませんでした" }
         if hasModel { return "3Dモデル準備完了" }
         return "写真キャプチャ完了"
     }
 
     private var statusSubtitle: String {
+        if isCancelling { return "撮影した写真はそのまま残ります" }
         if isReconstructing { return "3Dモデルを作成中" }
+        if reconstructionError != nil { return "撮影した写真は保存されています" }
         if hasModel { return "表示・共有可能" }
         return "3Dモデル生成準備完了"
     }

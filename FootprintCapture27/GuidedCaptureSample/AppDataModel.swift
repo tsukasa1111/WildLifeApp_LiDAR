@@ -16,7 +16,7 @@ private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem,
                             category: "AppDataModel")
 
 @MainActor
-final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationManagerDelegate {
+final class AppDataModel: NSObject, ObservableObject, Identifiable {
 
     /// When we start the capture phase, this will be set to the correct locations in the captureFolderManager.
     var objectCaptureSession: ObjectCaptureSession? {
@@ -43,7 +43,6 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
     @Published var messageList = TimedMessageList()
 
     enum ModelState {
-        case notSet
         case ready
         case capturing
         case metadataInput  // Show metadata input screen
@@ -58,7 +57,7 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
         case draftSaved
     }
 
-    @Published var state: ModelState = .notSet {
+    @Published var state: ModelState = .ready {
         didSet {
             logger.debug("didSet AppDataModel.state to \(String(describing: self.state))")
             performStateTransition(from: oldValue, to: state)
@@ -96,8 +95,6 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
     // Shows whether the tutorial has played once during a session.
     @Published var tutorialPlayedOnce = false
     
-    // Current location for metadata (captured at scan start)
-    
     // 🚀 バックグラウンド3Dモデル生成システム
     @Published var isBackgroundProcessingEnabled = true
     @Published var backgroundProcessingStatus: BackgroundProcessingStatus = .idle
@@ -112,6 +109,7 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
     @Published var lastModelGeneratedURL: URL?
     
     // MARK: - Camera permission / availability UI
+    private var requestingCameraAccess = false
     @Published var showCameraUnavailableAlert: Bool = false
     @Published var cameraUnavailableMessage: String = ""
     // Read-only gallery when camera is unavailable
@@ -161,26 +159,19 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
         }
     }
     
-    @ObservationIgnored var currentLocation: CLLocation?
-    
-    // Scan start location (fixed position info)
-    @ObservationIgnored var scanStartLocation: CLLocation?
-    
+    @Published private(set) var scanStartLocation: CLLocation?
+    private var locationRequest: ScanLocationRequest?
+
     // Metadata for the current capture
     private(set) var traceMetadata: TraceMetadata?
     
-    // Location manager
-    private var locationManager: CLLocationManager?
-
     // Postpone creating ObjectCaptureSession and PhotogrammetrySession until necessary.
     override init() {
         super.init()
-        state = .ready
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(handleAppTermination(notification:)),
                                                name: UIApplication.willTerminateNotification,
                                                object: nil)
-        setupLocationManager()
     }
 
     deinit {
@@ -213,6 +204,7 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable, CLLocationMa
     }
 
     func removeCaptureFolder() {
+        clearScanLocation()
         logger.log("Removing the capture folder...")
         guard let url = captureFolderManager?.captureFolder else { return }
         try? FileManager.default.removeItem(at: url)
@@ -258,6 +250,7 @@ extension AppDataModel {
         tasks.append(
             Task<Void, Never> { [weak self] in
                 for await newFeedback in model.feedbackUpdates {
+                    guard !Task.isCancelled, self?.objectCaptureSession === model else { return }
                     logger.debug("Task got async feedback change to: \(String(describing: newFeedback))")
                     self?.updateFeedbackMessages(for: newFeedback)
                 }
@@ -266,6 +259,7 @@ extension AppDataModel {
 
         tasks.append(Task<Void, Never> { [weak self] in
             for await newState in model.stateUpdates {
+                guard !Task.isCancelled, self?.objectCaptureSession === model else { return }
                 logger.debug("Task got async state change to: \(String(describing: newState))")
                 self?.onStateChanged(newState: newState)
             }
@@ -285,16 +279,18 @@ extension AppDataModel {
     @objc
     private func handleAppTermination(notification: Notification) {
         logger.log("Notification for the app termination is received...")
-        if state == .ready || state == .capturing {
-            removeCaptureFolder()
-        }
+        // Leave any saved shots recoverable in the gallery after an interruption.
+        guard state == .ready || state == .capturing,
+              let folder = captureFolderManager?.imagesFolder,
+              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+              files.isEmpty, objectCaptureSession?.numberOfShotsTaken == 0 else { return }
+        removeCaptureFolder()
     }
 
-    // Public method to create new capture session (with camera permission guard)
     func createNewCaptureSession() {
-        guard state == .ready, objectCaptureSession == nil else { return }
+        guard state == .ready, objectCaptureSession == nil, !requestingCameraAccess else { return }
         guard ObjectCaptureSession.isSupported else {
-            cameraUnavailableMessage = "このデバイスはObject Captureをサポートしていません。"
+            cameraUnavailableMessage = "この端末では撮影できません。保存済みの記録は閲覧・編集できます。"
             return
         }
         let status = AVCaptureDevice.authorizationStatus(for: .video)
@@ -306,18 +302,13 @@ extension AppDataModel {
                 showCameraUnavailableAlert = true
             }
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
+            requestingCameraAccess = true
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
                 Task { @MainActor in
-                    if granted {
-                        do { try self.startNewCapture() } catch {
-                            logger.error("Failed to start capture after permission: \(error.localizedDescription)")
-                            self.cameraUnavailableMessage = "キャプチャの開始に失敗しました: \(error.localizedDescription)"
-                            self.showCameraUnavailableAlert = true
-                        }
-                    } else {
-                        self.cameraUnavailableMessage = "カメラ権限がありません。設定アプリから有効にしてください。"
-                        self.showCameraUnavailableAlert = true
-                    }
+                    guard let self else { return }
+                    self.requestingCameraAccess = false
+                    // State or permission may have changed while the dialog was open.
+                    self.createNewCaptureSession()
                 }
             }
         case .denied, .restricted:
@@ -347,11 +338,12 @@ extension AppDataModel {
         
         if !ObjectCaptureSession.isSupported {
             logger.error("ObjectCaptureSession is not supported on this device!")
-            cameraUnavailableMessage = "このデバイスはObject Captureをサポートしていません。"
+            cameraUnavailableMessage = "この端末では撮影できません。保存済みの記録は閲覧・編集できます。"
             showCameraUnavailableAlert = true
             return
         }
 
+        clearScanLocation()
         captureFolderManager = try CaptureFolderManager()
         objectCaptureSession = ObjectCaptureSession()
         guard let session = objectCaptureSession else {
@@ -442,6 +434,8 @@ extension AppDataModel {
 
     private func reset() {
         logger.info("reset() called...")
+        clearScanLocation()
+        traceMetadata = nil
         photogrammetrySession = nil
         objectCaptureSession = nil
         captureFolderManager = nil
@@ -527,10 +521,14 @@ extension AppDataModel {
             case .viewing:
                 photogrammetrySession = nil
 
-                removeCheckpointFolder()
+                releaseReconstructionCache()
             case .failed:
                 logger.error("App failed state error=\(String(describing: self.error))")
                 // We will show error screen here
+            case .metadataCompleted:
+                // Saving finalizes the observation. Do not write a late fix to a separate file.
+                locationRequest?.cancel()
+                locationRequest = nil
             case .draftSaved:
                 // Show draft saved completion screen
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
@@ -541,12 +539,11 @@ extension AppDataModel {
         }
     }
 
-    private func removeCheckpointFolder() {
-        // Remove checkpoint folder to free up space now that the model is generated.
-        if let checkpointFolder = captureFolderManager?.checkpointFolder {
-            DispatchQueue.global(qos: .background).async {
-                try? FileManager.default.removeItem(at: checkpointFolder)
-            }
+    private func releaseReconstructionCache() {
+        guard let checkpoint = captureFolderManager?.checkpointFolder else { return }
+        DispatchQueue.global(qos: .background).async {
+            do { try ReconstructionCloud.releaseCache(in: checkpoint) }
+            catch { logger.warning("Could not clear reconstruction cache: \(error)") }
         }
     }
 
@@ -624,60 +621,24 @@ extension AppDataModel {
     
     // MARK: - Location Methods
     
-    private func setupLocationManager() {
-        locationManager = CLLocationManager()
-        locationManager?.delegate = self
-        locationManager?.desiredAccuracy = kCLLocationAccuracyBest
-        
-        // Request location permission
-        checkLocationAuthorizationAndStart()
+    private func clearScanLocation() {
+        locationRequest?.cancel()
+        locationRequest = nil
+        scanStartLocation = nil
     }
-    
-    private func checkLocationAuthorizationAndStart() {
-        guard let locationManager = locationManager else { return }
-        
-        switch locationManager.authorizationStatus {
-        case .notDetermined:
-            locationManager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            logger.log("🔋 Location permission ready - will request on scan start")
-        case .denied, .restricted:
-            logger.warning("Location access denied or restricted")
-        @unknown default:
-            logger.warning("Unknown location authorization status")
-        }
-    }
-    
-    func startLocationUpdates() {
-        // 常時位置情報取得は無効化（バッテリー節約）
-        // スキャン開始時のみ単発で位置情報を取得
-        logger.log("Location updates disabled for battery saving - using one-time location request")
-    }
-    
+
     func captureScanStartLocation() {
-        logger.log("🔋 One-time location request for scan start (battery optimized)")
-        
-        guard let locationManager = locationManager else {
-            logger.warning("LocationManager not available")
-            return
+        clearScanLocation()
+        guard let folder = captureFolderManager?.captureFolder else { return }
+        let request = ScanLocationRequest()
+        locationRequest = request
+        request.start { [weak self] fix in
+            guard let self, self.captureFolderManager?.captureFolder == folder else { return }
+            self.scanStartLocation = fix
+            self.saveLocationToFolder(fix)
         }
-        
-        guard CLLocationManager.locationServicesEnabled() else {
-            logger.warning("Location services not enabled")
-            return
-        }
-        
-        guard locationManager.authorizationStatus == .authorizedWhenInUse || 
-              locationManager.authorizationStatus == .authorizedAlways else {
-            logger.warning("Location access not authorized")
-            return
-        }
-        
-        // 単発で位置情報を要求（バッテリー節約）
-        locationManager.requestLocation()
-        logger.log("📍 Requested one-time location for scan start")
     }
-    
+
     private func saveLocationToFolder(_ location: CLLocation) {
         guard let captureFolderManager = captureFolderManager else { return }
         
@@ -693,62 +654,20 @@ extension AppDataModel {
                 "timestamp": location.timestamp.timeIntervalSince1970
             ]
             let data = try JSONSerialization.data(withJSONObject: locationData)
-            try data.write(to: locationFile)
+            try data.write(to: locationFile, options: .atomic)
             logger.log("Location saved to: \(locationFile.path)")
         } catch {
             logger.error("Failed to save location: \(error)")
         }
     }
     
-    func stopLocationUpdates() {
-        // 単発リクエストのため停止処理は不要
-        logger.log("🔋 No need to stop - using one-time location requests only")
-    }
-    
-    // MARK: - CLLocationManagerDelegate
-    
-    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
-        
-        Task { @MainActor in
-            // スキャン開始時の単発位置情報取得
-            self.scanStartLocation = location
-            logger.log("📍 Scan start location captured: \(location.coordinate.latitude), \(location.coordinate.longitude)")
-            
-            // ファイルに保存
-            self.saveLocationToFolder(location)
-        }
-    }
-    
-    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in
-            logger.error("Location manager failed with error: \(error)")
-        }
-    }
-    
-    nonisolated func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
-        Task { @MainActor in
-            logger.log("Location authorization changed to: \(status.rawValue)")
-            switch status {
-            case .authorizedWhenInUse, .authorizedAlways:
-                logger.log("🔋 Location authorization granted - ready for scan-time requests")
-            case .denied, .restricted:
-                logger.warning("Location authorization denied or restricted")
-            case .notDetermined:
-                logger.log("Location authorization not determined")
-            @unknown default:
-                logger.warning("Unknown location authorization status")
-            }
-        }
-    }
-    
     // MARK: - Background Processing Methods
     
     /// バックグラウンドで3Dモデル生成を開始
-    func startBackgroundProcessing() {
+    func startBackgroundProcessing(for folder: CaptureFolderManager? = nil) {
         guard isBackgroundProcessingEnabled,
               backgroundProcessingStatus == .idle,
-              let captureFolderManager = captureFolderManager else {
+              let captureFolderManager = folder ?? captureFolderManager else {
             logger.warning("Cannot start background processing - preconditions not met")
             return
         }
@@ -758,8 +677,8 @@ extension AppDataModel {
         
         backgroundTask = Task { @MainActor in
             do {
-                let outputURL = captureFolderManager.modelsFolder.appendingPathComponent("model-mobile.usdz")
-                try await performBackgroundReconstruction(outputURL: outputURL)
+                try Task.checkCancellation()
+                let outputURL = try await performBackgroundReconstruction(in: captureFolderManager)
                 guard !Task.isCancelled else { return }
                 backgroundProcessingStatus = .completed(modelURL: outputURL)
                 logger.log("✅ Background processing completed successfully")
@@ -793,14 +712,9 @@ extension AppDataModel {
         backgroundProcessingStatus = .idle
     }
     
-    /// 一括処理用：一時的にCaptureFolderManagerを設定
-    func setCaptureFolder(_ manager: CaptureFolderManager) {
-        captureFolderManager = manager
-    }
-    
     /// 一括処理を開始（3Dモデルがないキャプチャのみ）
     func startBatchProcessing(captureFolders: [URL]) {
-        guard batchProcessingStatus == .idle else {
+        guard batchProcessingStatus == .idle, backgroundProcessingStatus == .idle, isBackgroundProcessingEnabled else {
             logger.warning("Batch processing already in progress")
             return
         }
@@ -856,12 +770,9 @@ extension AppDataModel {
                     
                     logger.log("🔄 Processing capture \(index + 1)/\(foldersNeedingProcessing.count): \(folderName) (\(folderManager.getImageCount()) images)")
                     
-                    // AppDataModelの状態を一時的に設定
-                    let originalManager = captureFolderManager
-                    captureFolderManager = folderManager
-                    
-                    // バックグラウンド処理開始
-                    startBackgroundProcessing()
+                    // Do not redirect an active camera or pending location request.
+                    try Task.checkCancellation()
+                    startBackgroundProcessing(for: folderManager)
                     
                     // 処理完了まで待機
                     while backgroundProcessingStatus != .idle {
@@ -877,8 +788,10 @@ extension AppDataModel {
                             break
                         case .failed(let error):
                             logger.error("❌ Failed to generate 3D model for \(folderName): \(error)")
-                            // エラーを記録して次回はスキップ
-                            folderManager.recordProcessingError(error)
+                            // Cancellation or another writer does not invalidate this capture.
+                            if !(error is ReconstructionPipeline.Conflict || error is CancellationError) {
+                                folderManager.recordProcessingError(error)
+                            }
                             resetBackgroundProcessing()
                             errorCount += 1
                             break
@@ -889,9 +802,8 @@ extension AppDataModel {
                         }
                     }
                     
-                    // 元の状態に戻す
-                    captureFolderManager = originalManager
-                    
+                } catch is CancellationError {
+                    return
                 } catch {
                     logger.error("❌ Error setting up processing for \(folderURL.lastPathComponent): \(error)")
                     // セットアップエラーも記録
@@ -910,13 +822,14 @@ extension AppDataModel {
                 logger.log("🎉 Batch processing completed: \(processedCount) successful, \(errorCount) errors, \(foldersNeedingProcessing.count) total")
                 
                 if errorCount > 0 {
-                    logger.log("❌ \(errorCount) captures failed and will be skipped in future batch processing")
+                    logger.log("❌ \(errorCount) captures could not be processed")
                     logger.log("💡 Check individual captures for error details")
                 }
             }
             
             // 3秒後にステータスをリセット
             try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 batchProcessingStatus = .idle
                 lastModelGeneratedURL = nil // 通知をクリア
@@ -934,126 +847,27 @@ extension AppDataModel {
     }
     
     /// バックグラウンドでの3Dモデル再構築を実行（既存メソッドを使用）
-    private func performBackgroundReconstruction(outputURL: URL) async throws {
-        guard let captureFolderManager = captureFolderManager else {
-            throw AppError.noCaptureFolderManager
-        }
-        
-        logger.log("🔄 Creating background PhotogrammetrySession using existing configuration")
-        
-        // 既存のstartReconstruction()と同じ設定を使用
+    private func performBackgroundReconstruction(in folder: CaptureFolderManager) async throws -> URL {
         var configuration = PhotogrammetrySession.Configuration()
-        
-        // 🚀 最高品質設定（バックグラウンド処理）
         configuration.isObjectMaskingEnabled = false
         configuration.sampleOrdering = .unordered
         configuration.featureSensitivity = .high
-        
-        // 🔥 品質向上設定
-        if #available(iOS 17.0, *) {
-            // iOS 17以降の高品質機能を活用
-            logger.log("🎉 iOS 17+ enhanced quality mode enabled")
-        }
-        
-        logger.log("🚀 Background: MAXIMUM QUALITY configuration activated")
-        
-        configuration.checkpointDirectory = captureFolderManager.checkpointFolder
-        
-        logger.log("📊 Background Config: Using same settings as immediate reconstruction")
-        
-        backgroundPhotogrammetrySession = try PhotogrammetrySession(
-            input: captureFolderManager.imagesFolder,
-            configuration: configuration
+        configuration.checkpointDirectory = folder.checkpointFolder
+        let session = try PhotogrammetrySession(input: folder.imagesFolder, configuration: configuration)
+        backgroundPhotogrammetrySession = session
+        return try await ReconstructionPipeline.run(
+            session, in: folder.captureFolder, isCancelling: { Task.isCancelled },
+            onProgress: { self.backgroundProcessingStatus = .processing(progress: Float($0)) }
         )
-        
-        guard let session = backgroundPhotogrammetrySession else {
-            throw AppError.failedToCreatePhotogrammetrySession
-        }
-        
-        // 正しい処理（ReconstructionPrimaryViewと同様）
-        logger.log("🎯 Requesting background 3D model + point cloud generation")
-        try session.process(requests: [
-            .modelFile(url: outputURL),
-            .pointCloud
-        ])
-        
-        // 出力を正しく監視（UntilProcessingCompleteFilterを使用）
-        logger.log("🔄 Monitoring PhotogrammetrySession outputs...")
-        let outputs = UntilProcessingCompleteFilter(input: session.outputs)
-        for await output in outputs {
-            switch output {
-            case .inputComplete:
-                logger.log("📥 Input complete")
-                break
-            case .requestProgress(let request, fractionComplete: let fractionComplete):
-                if case .modelFile = request {
-                    await MainActor.run {
-                        backgroundProcessingStatus = .processing(progress: Float(fractionComplete))
-                        logger.debug("📈 Background progress: \(Int(fractionComplete * 100))%")
-                    }
-                }
-            case .requestProgressInfo(let request, let progressInfo):
-                if case .modelFile = request {
-                    logger.log("📊 Progress info: \(progressInfo.processingStage?.processingStageString ?? "Unknown")")
-                }
-            case .requestComplete(let request, let result):
-                switch request {
-                case .modelFile:
-                    logger.log("✅ Model file generation completed")
-                case .pointCloud:
-                    logger.log("✅ Point cloud generation completed")
-                    if case .pointCloud(let pointCloud) = result {
-                        try PointCloudStorage.save(pointCloud, to: captureFolderManager.pointCloudURL)
-                        logger.log("Saved \(pointCloud.points.count) reconstructed points")
-                    }
-                case .modelEntity(_, _), .bounds, .poses:
-                    break
-                @unknown default:
-                    logger.warning("Unknown request type: \(String(describing: request))")
-                }
-            case .requestError(_, let requestError):
-                logger.error("❌ Request error: \(requestError)")
-                throw requestError
-            case .processingComplete:
-                logger.log("🎉 Background processing complete")
-                guard FileManager.default.fileExists(atPath: outputURL.path) else {
-                    throw AppError.backgroundProcessingFailed(
-                        NSError(domain: "Photogrammetry", code: 1,
-                                userInfo: [NSLocalizedDescriptionKey: "3Dモデルの出力ファイルが見つかりません"])
-                    )
-                }
-                await MainActor.run {
-                    backgroundProcessingStatus = .processing(progress: 1.0)
-                }
-                return // 処理完了で終了
-            case .processingCancelled:
-                logger.log("🛑 Background processing cancelled")
-                throw AppError.backgroundProcessingFailed(NSError(domain: "Cancelled", code: -1))
-            case .invalidSample(id: _, reason: _), .skippedSample(id: _), .automaticDownsampling:
-                continue
-            case .stitchingIncomplete:
-                logger.log("⚠️ Stitching incomplete")
-            @unknown default:
-                logger.warning("Unknown output: \(String(describing: output))")
-            }
-        }
-        
-        logger.log("✅ Background 3D model generation completed: \(outputURL.path)")
     }
-    
+
     enum AppError: Error, LocalizedError {
         case noCaptureFolderManager
-        case failedToCreatePhotogrammetrySession
-        case backgroundProcessingFailed(Error)
         
         var errorDescription: String? {
             switch self {
             case .noCaptureFolderManager:
                 return "キャプチャフォルダマネージャーがありません"
-            case .failedToCreatePhotogrammetrySession:
-                return "PhotogrammetrySessionの作成に失敗しました"
-            case .backgroundProcessingFailed(let error):
-                return "バックグラウンド処理に失敗: \(error.localizedDescription)"
             }
         }
     }

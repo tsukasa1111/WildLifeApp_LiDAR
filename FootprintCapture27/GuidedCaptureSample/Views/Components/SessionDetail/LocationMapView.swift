@@ -11,24 +11,21 @@ struct LocationMapView: UIViewRepresentable {
         mapView.showsUserLocation = false
         mapView.mapType = .standard
 
-        let annotation = MKPointAnnotation()
-        annotation.coordinate = location.coordinate
-        annotation.title = "スキャン地点"
-        annotation.subtitle = "動物痕跡の発見場所"
-        mapView.addAnnotation(annotation)
-
-        let region = MKCoordinateRegion(
-            center: location.coordinate,
-            latitudinalMeters: 200,
-            longitudinalMeters: 200
-        )
-        mapView.setRegion(region, animated: false)
         return mapView
     }
 
     func updateUIView(_ uiView: MKMapView, context: Context) {
+        let coordinate = location.coordinate
+        guard CLLocationCoordinate2DIsValid(coordinate) else { return }
+        // SwiftUI may refresh the detail for every progress event. Leave any
+        // user panning or zooming intact while the pin hasn't moved.
+        if let current = uiView.annotations.first?.coordinate,
+           current.latitude == coordinate.latitude, current.longitude == coordinate.longitude {
+            return
+        }
+
         let annotation = MKPointAnnotation()
-        annotation.coordinate = location.coordinate
+        annotation.coordinate = coordinate
         annotation.title = "スキャン地点"
         annotation.subtitle = "動物痕跡の発見場所"
 
@@ -36,11 +33,12 @@ struct LocationMapView: UIViewRepresentable {
         uiView.addAnnotation(annotation)
 
         let region = MKCoordinateRegion(
-            center: location.coordinate,
+            center: coordinate,
             latitudinalMeters: 200,
             longitudinalMeters: 200
         )
-        uiView.setRegion(region, animated: true)
+        guard region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite else { return }
+        uiView.setRegion(region, animated: false)
     }
 }
 

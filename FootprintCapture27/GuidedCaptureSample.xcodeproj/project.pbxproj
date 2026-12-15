@@ -65,6 +65,9 @@
 		E827F3062E791FCE007BE865 /* TopOverlayActionBarLeft.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F42E791FCE007BE865 /* TopOverlayActionBarLeft.swift */; };
 		E827F3072E791FCE007BE865 /* PointCloudDataView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E62E791FCE007BE865 /* PointCloudDataView.swift */; };
 		E827F3082E791FCE007BE865 /* StatusCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F22E791FCE007BE865 /* StatusCard.swift */; };
+		DA9900100026112000000014 /* DetailReconstruction.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000015 /* DetailReconstruction.swift */; };
+		DA9900100026112000000012 /* SessionDetailData.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000013 /* SessionDetailData.swift */; };
+		DA9900100026112000000010 /* SessionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000011 /* SessionDetailView.swift */; };
 		E827F3092E791FCE007BE865 /* MetadataRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2EF2E791FCE007BE865 /* MetadataRow.swift */; };
 		E827F30A2E791FCE007BE865 /* LocationInfoRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2FE2E791FCE007BE865 /* LocationInfoRow.swift */; };
 		E827F30B2E791FCE007BE865 /* AnnotationControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F72E791FCE007BE865 /* AnnotationControlPanel.swift */; };
@@ -72,6 +75,7 @@
 		E827F30D2E791FCE007BE865 /* BatchProcessingStatusBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2FA2E791FCE007BE865 /* BatchProcessingStatusBanner.swift */; };
 		E827F30E2E791FCE007BE865 /* AnnotationMarkersOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F82E791FCE007BE865 /* AnnotationMarkersOverlay.swift */; };
 		E827F30F2E791FCE007BE865 /* SimplePointCloudView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E82E791FCE007BE865 /* SimplePointCloudView.swift */; };
+		DA9900100026112000000016 /* PointCloudType.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000017 /* PointCloudType.swift */; };
 		E827F3102E791FCE007BE865 /* InlineEditableMetadataCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2EB2E791FCE007BE865 /* InlineEditableMetadataCard.swift */; };
 		E827F3112E791FCE007BE865 /* PointCloudViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E72E791FCE007BE865 /* PointCloudViewerView.swift */; };
 		E827F3122E791FCE007BE865 /* AnnotationToolbarContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F92E791FCE007BE865 /* AnnotationToolbarContent.swift */; };
@@ -80,6 +84,7 @@
 		E827F3152E791FCE007BE865 /* ImageSelectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2FD2E791FCE007BE865 /* ImageSelectorView.swift */; };
 		E827F3162E791FCE007BE865 /* FootprintMarker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2FC2E791FCE007BE865 /* FootprintMarker.swift */; };
 		E827F3172E791FCE007BE865 /* GalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2E32E791FCE007BE865 /* GalleryView.swift */; };
+		FA27AABB0000000000000011 /* GalleryStandaloneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA27AABB0000000000000012 /* GalleryStandaloneView.swift */; };
 		E827F3182E791FCE007BE865 /* StatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F12E791FCE007BE865 /* StatusBadge.swift */; };
 		E827F3192E791FCE007BE865 /* AnnotationBackgroundImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E827F2F62E791FCE007BE865 /* AnnotationBackgroundImage.swift */; };
 		E88B94232E0919C60085DD3E /* FootprintAnnotationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E88B94222E0919C60085DD3E /* FootprintAnnotationView.swift */; };
@@ -87,6 +92,12 @@
 		E88B94272E09360C0085DD3E /* MetadataCompletionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E88B94262E09360C0085DD3E /* MetadataCompletionView.swift */; };
 		E89A88CF2DFB5D3B0044AF22 /* ActionSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88CE2DFB5D3B0044AF22 /* ActionSelectionView.swift */; };
 		E89A88D12DFBBA570044AF22 /* TraceMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */; };
+		DA9900100026112000000008 /* FootprintAnnotationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000009 /* FootprintAnnotationStore.swift */; };
+		DA9900100026112000000006 /* PointCloudPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000007 /* PointCloudPreview.swift */; };
+		DA9900100026121500000006 /* ReconstructionCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026121500000007 /* ReconstructionCloud.swift */; };
+		DA9900100026112000000004 /* ScanLocationRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000005 /* ScanLocationRequest.swift */; };
+		DA9900100026112000000002 /* GalleryThumbnailLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000003 /* GalleryThumbnailLoader.swift */; };
+		DA9900100026112000000000 /* GalleryRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9900100026112000000001 /* GalleryRecord.swift */; };
 		E89A88D32DFBBB220044AF22 /* MetadataInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D22DFBBB220044AF22 /* MetadataInputView.swift */; };
 		E89A88D52DFBC01B0044AF22 /* ScanCompletedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D42DFBC01B0044AF22 /* ScanCompletedView.swift */; };
 		E89A88D72DFDCAD50044AF22 /* LiquidGlassModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88D62DFDCAD50044AF22 /* LiquidGlassModifier.swift */; };
@@ -98,6 +109,7 @@
 		E89A88E32E007E3F0044AF22 /* EnhancedPointCloudViewerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89A88E22E007E3F0044AF22 /* EnhancedPointCloudViewerView.swift */; };
 		F9432A622C17AB7000D540FD /* Settings.bundle in Resources */ = {isa = PBXBuildFile; fileRef = F9432A612C17AB6F00D540FD /* Settings.bundle */; };
 		F9432A642C17AC0500D540FD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F9432A632C17AC0500D540FD /* PrivacyInfo.xcprivacy */; };
+		FA27AABB0000000000000001 /* GalleryUITests.swift in Sources */ = { isa = PBXBuildFile; fileRef = FA27AABB0000000000000002; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -156,10 +168,12 @@
 		E827F24C2E71BFBC007BE865 /* OrientationTransform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrientationTransform.swift; sourceTree = "<group>"; };
 		E827F2612E71C565007BE865 /* MetadataInputViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataInputViewModel.swift; sourceTree = "<group>"; };
 		E827F2E32E791FCE007BE865 /* GalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryView.swift; sourceTree = "<group>"; };
+		FA27AABB0000000000000012 /* GalleryStandaloneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryStandaloneView.swift; sourceTree = "<group>"; };
 		E827F2E52E791FCE007BE865 /* PointCloudComparisonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudComparisonView.swift; sourceTree = "<group>"; };
 		E827F2E62E791FCE007BE865 /* PointCloudDataView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudDataView.swift; sourceTree = "<group>"; };
 		E827F2E72E791FCE007BE865 /* PointCloudViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudViewerView.swift; sourceTree = "<group>"; };
 		E827F2E82E791FCE007BE865 /* SimplePointCloudView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimplePointCloudView.swift; sourceTree = "<group>"; };
+		DA9900100026112000000017 /* PointCloudType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudType.swift; sourceTree = "<group>"; };
 		E827F2EA2E791FCE007BE865 /* ActionButtonsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionButtonsSection.swift; sourceTree = "<group>"; };
 		E827F2EB2E791FCE007BE865 /* InlineEditableMetadataCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineEditableMetadataCard.swift; sourceTree = "<group>"; };
 		E827F2EC2E791FCE007BE865 /* LocationMapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationMapView.swift; sourceTree = "<group>"; };
@@ -169,6 +183,9 @@
 		E827F2F02E791FCE007BE865 /* SessionHeroSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionHeroSection.swift; sourceTree = "<group>"; };
 		E827F2F12E791FCE007BE865 /* StatusBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBadge.swift; sourceTree = "<group>"; };
 		E827F2F22E791FCE007BE865 /* StatusCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusCard.swift; sourceTree = "<group>"; };
+		DA9900100026112000000015 /* DetailReconstruction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailReconstruction.swift; sourceTree = "<group>"; };
+		DA9900100026112000000013 /* SessionDetailData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailData.swift; sourceTree = "<group>"; };
+		DA9900100026112000000011 /* SessionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDetailView.swift; sourceTree = "<group>"; };
 		E827F2F42E791FCE007BE865 /* TopOverlayActionBarLeft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopOverlayActionBarLeft.swift; sourceTree = "<group>"; };
 		E827F2F62E791FCE007BE865 /* AnnotationBackgroundImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationBackgroundImage.swift; sourceTree = "<group>"; };
 		E827F2F72E791FCE007BE865 /* AnnotationControlPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationControlPanel.swift; sourceTree = "<group>"; };
@@ -185,6 +202,12 @@
 		E88B94262E09360C0085DD3E /* MetadataCompletionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataCompletionView.swift; sourceTree = "<group>"; };
 		E89A88CE2DFB5D3B0044AF22 /* ActionSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionSelectionView.swift; sourceTree = "<group>"; };
 		E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TraceMetadata.swift; sourceTree = "<group>"; };
+		DA9900100026112000000009 /* FootprintAnnotationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FootprintAnnotationStore.swift; sourceTree = "<group>"; };
+		DA9900100026112000000007 /* PointCloudPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointCloudPreview.swift; sourceTree = "<group>"; };
+		DA9900100026121500000007 /* ReconstructionCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconstructionCloud.swift; sourceTree = "<group>"; };
+		DA9900100026112000000005 /* ScanLocationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLocationRequest.swift; sourceTree = "<group>"; };
+		DA9900100026112000000003 /* GalleryThumbnailLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryThumbnailLoader.swift; sourceTree = "<group>"; };
+		DA9900100026112000000001 /* GalleryRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryRecord.swift; sourceTree = "<group>"; };
 		E89A88D22DFBBB220044AF22 /* MetadataInputView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataInputView.swift; sourceTree = "<group>"; };
 		E89A88D42DFBC01B0044AF22 /* ScanCompletedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanCompletedView.swift; sourceTree = "<group>"; };
 		E89A88D62DFDCAD50044AF22 /* LiquidGlassModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassModifier.swift; sourceTree = "<group>"; };
@@ -196,6 +219,8 @@
 		E89A88E22E007E3F0044AF22 /* EnhancedPointCloudViewerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnhancedPointCloudViewerView.swift; sourceTree = "<group>"; };
 		F9432A612C17AB6F00D540FD /* Settings.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; path = Settings.bundle; sourceTree = "<group>"; };
 		F9432A632C17AC0500D540FD /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		FA27AABB0000000000000002 /* GalleryUITests.swift */ = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryUITests/GalleryUITests.swift; sourceTree = "<group>"; };
+		FA27AABB0000000000000003 /* GalleryUITests.xctest */ = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GalleryUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -212,6 +237,7 @@
 		64A07DB22BFE7CCA00FDE113 = {
 			isa = PBXGroup;
 			children = (
+				FA27AABB0000000000000002 /* GalleryUITests.swift */,
 				648C27642BFEA9EE002DBFF1 /* README.md */,
 				F9432A612C17AB6F00D540FD /* Settings.bundle */,
 				64A07DBD2BFE7CCA00FDE113 /* GuidedCaptureSample */,
@@ -224,6 +250,7 @@
 		64A07DBC2BFE7CCA00FDE113 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				FA27AABB0000000000000003 /* GalleryUITests.xctest */,
 				64A07DBB2BFE7CCA00FDE113 /* GuidedCaptureSample.app */,
 			);
 			name = Products;
@@ -236,6 +263,12 @@
 				E827F2492E71BE46007BE865 /* Docs */,
 				E827F2342E714183007BE865 /* Models */,
 				E89A88D02DFBBA570044AF22 /* TraceMetadata.swift */,
+				DA9900100026112000000009 /* FootprintAnnotationStore.swift */,
+				DA9900100026112000000007 /* PointCloudPreview.swift */,
+				DA9900100026121500000007 /* ReconstructionCloud.swift */,
+				DA9900100026112000000005 /* ScanLocationRequest.swift */,
+				DA9900100026112000000003 /* GalleryThumbnailLoader.swift */,
+				DA9900100026112000000001 /* GalleryRecord.swift */,
 				64A07E202BFEA1F100FDE113 /* Info.plist */,
 				64A07E0F2BFE9C7E00FDE113 /* Views */,
 				64A07DCC2BFE7CDA00FDE113 /* AppDataModel.swift */,
@@ -371,6 +404,7 @@
 			isa = PBXGroup;
 			children = (
 				E827F2E32E791FCE007BE865 /* GalleryView.swift */,
+				FA27AABB0000000000000012 /* GalleryStandaloneView.swift */,
 			);
 			path = Gallery;
 			sourceTree = "<group>";
@@ -382,6 +416,7 @@
 				E827F2E62E791FCE007BE865 /* PointCloudDataView.swift */,
 				E827F2E72E791FCE007BE865 /* PointCloudViewerView.swift */,
 				E827F2E82E791FCE007BE865 /* SimplePointCloudView.swift */,
+				DA9900100026112000000017 /* PointCloudType.swift */,
 			);
 			path = PointCloud;
 			sourceTree = "<group>";
@@ -398,6 +433,9 @@
 				E827F2F02E791FCE007BE865 /* SessionHeroSection.swift */,
 				E827F2F12E791FCE007BE865 /* StatusBadge.swift */,
 				E827F2F22E791FCE007BE865 /* StatusCard.swift */,
+				DA9900100026112000000015 /* DetailReconstruction.swift */,
+				DA9900100026112000000013 /* SessionDetailData.swift */,
+				DA9900100026112000000011 /* SessionDetailView.swift */,
 			);
 			path = SessionDetail;
 			sourceTree = "<group>";
@@ -459,7 +497,16 @@
 			productReference = 64A07DBB2BFE7CCA00FDE113 /* GuidedCaptureSample.app */;
 			productType = "com.apple.product-type.application";
 		};
+		FA27AABB0000000000000004 /* GalleryUITests */ = { isa = PBXNativeTarget; buildConfigurationList = FA27AABB0000000000000005; buildPhases = (FA27AABB0000000000000006,); buildRules = (); dependencies = (FA27AABB0000000000000007,); name = GalleryUITests; productName = GalleryUITests; productReference = FA27AABB0000000000000003; productType = "com.apple.product-type.bundle.ui-testing"; };
 /* End PBXNativeTarget section */
+
+/* Begin PBXContainerItemProxy section */
+		FA27AABB0000000000000008 /* PBXContainerItemProxy */ = { isa = PBXContainerItemProxy; containerPortal = 64A07DB32BFE7CCA00FDE113; proxyType = 1; remoteGlobalIDString = 64A07DBA2BFE7CCA00FDE113; remoteInfo = GuidedCaptureSample; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		FA27AABB0000000000000007 /* GuidedCaptureSample */ = { isa = PBXTargetDependency; target = 64A07DBA2BFE7CCA00FDE113; targetProxy = FA27AABB0000000000000008; };
+/* End PBXTargetDependency section */
 
 /* Begin PBXProject section */
 		64A07DB32BFE7CCA00FDE113 /* Project object */ = {
@@ -489,6 +536,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				FA27AABB0000000000000004 /* GalleryUITests */,
 				64A07DBA2BFE7CCA00FDE113 /* GuidedCaptureSample */,
 			);
 		};
@@ -536,6 +584,12 @@
 				E89A88CF2DFB5D3B0044AF22 /* ActionSelectionView.swift in Sources */,
 				E89A88D72DFDCAD50044AF22 /* LiquidGlassModifier.swift in Sources */,
 				E89A88D12DFBBA570044AF22 /* TraceMetadata.swift in Sources */,
+				DA9900100026112000000008 /* FootprintAnnotationStore.swift in Sources */,
+				DA9900100026112000000006 /* PointCloudPreview.swift in Sources */,
+				DA9900100026121500000006 /* ReconstructionCloud.swift in Sources */,
+				DA9900100026112000000004 /* ScanLocationRequest.swift in Sources */,
+				DA9900100026112000000002 /* GalleryThumbnailLoader.swift in Sources */,
+				DA9900100026112000000000 /* GalleryRecord.swift in Sources */,
 				64A07DE82BFE7CDA00FDE113 /* GuidedCaptureSampleApp.swift in Sources */,
 				64A07DF22BFE7CDA00FDE113 /* TimedMessageList.swift in Sources */,
 				E89A88E12E007A860044AF22 /* HybridCapturePrimaryView.swift in Sources */,
@@ -558,6 +612,9 @@
 				E827F3062E791FCE007BE865 /* TopOverlayActionBarLeft.swift in Sources */,
 				E827F3072E791FCE007BE865 /* PointCloudDataView.swift in Sources */,
 				E827F3082E791FCE007BE865 /* StatusCard.swift in Sources */,
+				DA9900100026112000000014 /* DetailReconstruction.swift in Sources */,
+				DA9900100026112000000012 /* SessionDetailData.swift in Sources */,
+				DA9900100026112000000010 /* SessionDetailView.swift in Sources */,
 				E827F3092E791FCE007BE865 /* MetadataRow.swift in Sources */,
 				E827F30A2E791FCE007BE865 /* LocationInfoRow.swift in Sources */,
 				E827F30B2E791FCE007BE865 /* AnnotationControlPanel.swift in Sources */,
@@ -565,6 +622,7 @@
 				E827F30D2E791FCE007BE865 /* BatchProcessingStatusBanner.swift in Sources */,
 				E827F30E2E791FCE007BE865 /* AnnotationMarkersOverlay.swift in Sources */,
 				E827F30F2E791FCE007BE865 /* SimplePointCloudView.swift in Sources */,
+				DA9900100026112000000016 /* PointCloudType.swift in Sources */,
 				E827F3102E791FCE007BE865 /* InlineEditableMetadataCard.swift in Sources */,
 				E827F3112E791FCE007BE865 /* PointCloudViewerView.swift in Sources */,
 				E827F3122E791FCE007BE865 /* AnnotationToolbarContent.swift in Sources */,
@@ -573,6 +631,7 @@
 				E827F3152E791FCE007BE865 /* ImageSelectorView.swift in Sources */,
 				E827F3162E791FCE007BE865 /* FootprintMarker.swift in Sources */,
 				E827F3172E791FCE007BE865 /* GalleryView.swift in Sources */,
+				FA27AABB0000000000000011 /* GalleryStandaloneView.swift in Sources */,
 				E827F3182E791FCE007BE865 /* StatusBadge.swift in Sources */,
 				E827F3192E791FCE007BE865 /* AnnotationBackgroundImage.swift in Sources */,
 				E827F2202E70CD34007BE865 /* CustomImageSelectorView.swift in Sources */,
@@ -603,6 +662,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FA27AABB0000000000000006 /* Sources */ = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (FA27AABB0000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -747,7 +807,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GuidedCaptureSample/Info.plist;
-				INFOPLIST_KEY_NSCameraUsageDescription = "This app uses the camera to scan objects.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "動物の足跡と周囲の地面を撮影し、写真や3Dモデルを保存します。";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -783,7 +843,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = GuidedCaptureSample/Info.plist;
-				INFOPLIST_KEY_NSCameraUsageDescription = "This app uses the camera to scan objects.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "動物の足跡と周囲の地面を撮影し、写真や3Dモデルを保存します。";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -805,6 +865,8 @@
 			};
 			name = Release;
 		};
+		FA27AABB0000000000000009 /* Debug */ = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.example.GalleryUITests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = GuidedCaptureSample; }; name = Debug; };
+		FA27AABB0000000000000010 /* Release */ = { isa = XCBuildConfiguration; buildSettings = { GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.example.GalleryUITests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = GuidedCaptureSample; }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -826,6 +888,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		FA27AABB0000000000000005 /* Build configuration list for GalleryUITests */ = { isa = XCConfigurationList; buildConfigurations = (FA27AABB0000000000000009, FA27AABB0000000000000010,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = 64A07DB32BFE7CCA00FDE113 /* Project object */;

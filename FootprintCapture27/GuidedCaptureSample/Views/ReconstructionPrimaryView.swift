@@ -7,34 +7,26 @@ private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem, categor
 
 struct ReconstructionPrimaryView: View {
     @EnvironmentObject var appModel: AppDataModel
-    let outputFile: URL
-
-    @State private var completed = false
-    @State private var cancelled = false
+    @State private var modelURL: URL?
 
     var body: some View {
-        if completed && !cancelled {
-            ModelView(modelFile: outputFile, endCaptureCallback: { [weak appModel] in
+        if let modelURL {
+            ModelView(modelFile: modelURL, endCaptureCallback: { [weak appModel] in
                 appModel?.endCapture()
             })
             .onAppear { UIApplication.shared.isIdleTimerDisabled = false }
         } else {
-            ReconstructionProgressView(
-                outputFile: outputFile,
-                completed: $completed,
-                cancelled: $cancelled
-            )
+            ReconstructionProgressView(modelURL: $modelURL)
         }
     }
 }
 
 struct ReconstructionProgressView: View {
     @EnvironmentObject var appModel: AppDataModel
-    let outputFile: URL
-    @Binding var completed: Bool
-    @Binding var cancelled: Bool
+    @Binding var modelURL: URL?
 
     @State private var progress: Float = 0
+    @State private var imageCount: Int?
     @State private var estimatedRemainingTime: TimeInterval?
     @State private var processingStageDescription: String?
     @State private var errorMessage = ""
@@ -43,12 +35,13 @@ struct ReconstructionProgressView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !completed && !cancelled && !showingError {
+            if !showingError {
                 HStack {
-                    Button("キャンセル") {
+                    Button(isCancelling ? "中止しています…" : "キャンセル") {
                         isCancelling = true
                         appModel.photogrammetrySession?.cancel()
                     }
+                    .disabled(isCancelling)
                     .font(.headline)
                     .padding(30)
                     Spacer()
@@ -62,10 +55,19 @@ struct ReconstructionProgressView: View {
             Spacer()
             ProgressBarView(
                 progress: progress,
+                imageCount: imageCount,
                 estimatedRemainingTime: estimatedRemainingTime,
                 processingStageDescription: processingStageDescription
             )
             .padding(.horizontal, 24)
+            .task(id: appModel.captureFolderManager?.captureFolder) {
+                // Capture has finished. Count its files once, independently of model generation.
+                imageCount = nil
+                guard let folder = appModel.captureFolderManager?.captureFolder else { return }
+                let count = await Self.countImages(in: folder)
+                guard !Task.isCancelled, folder == appModel.captureFolderManager?.captureFolder else { return }
+                imageCount = count
+            }
             Spacer()
             Spacer()
         }
@@ -75,6 +77,9 @@ struct ReconstructionProgressView: View {
         } message: {
             Text(errorMessage)
         }
+        .onDisappear {
+            if modelURL == nil { appModel.photogrammetrySession?.cancel() }
+        }
         .task {
             guard let session = appModel.photogrammetrySession,
                   let folder = appModel.captureFolderManager else {
@@ -83,62 +88,30 @@ struct ReconstructionProgressView: View {
             }
 
             do {
-                // AppDataModel が準備した同じセッションを使う。
-                try session.process(requests: [
-                    .pointCloud,
-                    .modelFile(url: outputFile)
-                ])
-
-                for await output in UntilProcessingCompleteFilter(input: session.outputs) {
-                    switch output {
-                    case .inputComplete:
-                        break
-                    case .requestProgress(let request, fractionComplete: let fractionComplete):
-                        if case .modelFile = request {
-                            progress = Float(fractionComplete)
-                        }
-                    case .requestProgressInfo(let request, let info):
-                        if case .modelFile = request {
-                            estimatedRemainingTime = info.estimatedRemainingTime
-                            processingStageDescription = info.processingStage?.processingStageString
-                        }
-                    case .requestComplete(let request, let result):
-                        if case .pointCloud = request,
-                           case .pointCloud(let pointCloud) = result {
-                            do {
-                                try PointCloudStorage.save(pointCloud, to: folder.pointCloudURL)
-                                logger.log("Saved \(pointCloud.points.count) reconstructed points")
-                            } catch {
-                                showError("点群の保存に失敗しました: \(error.localizedDescription)")
-                            }
-                        }
-                    case .requestError(_, let error):
-                        if !isCancelling {
-                            showError(error.localizedDescription)
-                        }
-                    case .processingComplete:
-                        if !showingError {
-                            guard FileManager.default.fileExists(atPath: outputFile.path) else {
-                                showError("3Dモデルの出力ファイルが見つかりません。")
-                                break
-                            }
-                            completed = true
-                            appModel.state = .viewing
-                        }
-                    case .processingCancelled:
-                        cancelled = true
-                        appModel.state = .restart
-                    case .invalidSample(id: _, reason: _), .skippedSample(id: _),
-                         .automaticDownsampling, .stitchingIncomplete:
-                        break
-                    @unknown default:
-                        logger.warning("Unknown photogrammetry output")
+                let model = try await ReconstructionPipeline.run(
+                    session, in: folder.captureFolder, isCancelling: { isCancelling },
+                    onProgress: { progress = Float($0) },
+                    onStage: { remaining, description in
+                        estimatedRemainingTime = remaining
+                        processingStageDescription = description
                     }
-                }
+                )
+                guard !Task.isCancelled else { return }
+                if isCancelling { throw CancellationError() }
+                modelURL = model
+                appModel.state = .viewing
+            } catch is CancellationError {
+                guard !Task.isCancelled else { return }
+                appModel.state = .restart
             } catch {
+                guard !Task.isCancelled else { return }
                 showError(error.localizedDescription)
             }
         }
+    }
+
+    private nonisolated static func countImages(in folder: URL) async -> Int? {
+        try? GalleryRecord.imageURLs(in: folder).count
     }
 
     private func showError(_ message: String) {

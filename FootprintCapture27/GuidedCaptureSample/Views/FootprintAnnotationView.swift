@@ -8,13 +8,67 @@ import os
 
 private let logger = Logger(subsystem: GuidedCaptureSampleApp.subsystem, category: "FootprintAnnotationView")
 
+/// Only the editor needs the original dimensions, orientation and pixels for export.
+/// The confirmation screen and image picker hold bounded previews instead.
+struct FootprintEditorSheet: View {
+    let sourceURL: URL
+    let captureFolderManager: CaptureFolderManager
+    let legacySourceImageName: String?
+    let onSaveComplete: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var original: UIImage?
+    @State private var failed = false
+    @State private var attempt = 0
+
+    var body: some View {
+        if let original {
+            FootprintAnnotationView(
+                captureImage: original,
+                captureFolderManager: captureFolderManager,
+                sourceImageName: sourceURL.lastPathComponent,
+                legacySourceImageName: legacySourceImageName,
+                onSaveComplete: onSaveComplete
+            )
+        } else {
+            VStack(spacing: 16) {
+                if failed {
+                    Label("写真を開けませんでした", systemImage: "photo.badge.exclamationmark")
+                    Button("再試行") { attempt += 1 }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    ProgressView("写真を読み込んでいます…")
+                }
+                Button("キャンセル", role: .cancel) { dismiss() }
+            }
+            .task(id: attempt) {
+                failed = false
+                let image = await Self.loadOriginal(at: sourceURL)
+                guard !Task.isCancelled else { return }
+                original = image
+                failed = image == nil
+            }
+        }
+    }
+
+    private nonisolated static func loadOriginal(at url: URL) async -> UIImage? {
+        guard !Task.isCancelled, let image = UIImage(contentsOfFile: url.path),
+              !Task.isCancelled else { return nil }
+        return image.preparingForDisplay() ?? image
+    }
+}
+
 struct FootprintAnnotationView: View {
     @EnvironmentObject var appModel: AppDataModel
     @Environment(\.dismiss) private var dismiss
     
     @State private var annotations: [FootprintAnnotation] = []
-    @State private var showingSaveConfirmation = false
+    @State private var initialAnnotations: [FootprintAnnotation] = []
+    @State private var confirmDiscard = false
+    @State private var confirmReplace = false
     @State private var showingSaveError = false
+    @State private var unreadableAnnotations = false
+    @State private var isSaving = false
     @State private var dragOffset: CGSize = .zero
     @State private var dragAnnotation: FootprintAnnotation?
     @State private var scaleAnnotation: FootprintAnnotation?
@@ -30,17 +84,19 @@ struct FootprintAnnotationView: View {
     let captureImage: UIImage
     let captureFolderManager: CaptureFolderManager
     var sourceImageName: String? = nil
+    let legacySourceImageName: String?
     let onSaveComplete: (() -> Void)?
     
-    init(captureImage: UIImage, captureFolderManager: CaptureFolderManager, sourceImageName: String? = nil, onSaveComplete: (() -> Void)? = nil) {
+    init(captureImage: UIImage, captureFolderManager: CaptureFolderManager, sourceImageName: String? = nil, legacySourceImageName: String? = nil, onSaveComplete: (() -> Void)? = nil) {
         self.captureImage = captureImage
         self.captureFolderManager = captureFolderManager
         self.sourceImageName = sourceImageName
+        self.legacySourceImageName = legacySourceImageName
         self.onSaveComplete = onSaveComplete
     }
     
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 annotationView
                 
@@ -110,12 +166,21 @@ struct FootprintAnnotationView: View {
             .toolbar {
                 AnnotationToolbarContent(
                     annotationsCount: annotations.count,
-                    onCancel: { dismiss() },
+                    onCancel: {
+                        if initialAnnotations == annotations { dismiss() }
+                        else { confirmDiscard = true }
+                    },
                     onSave: {
-                        if saveAnnotatedImage() {
-                            showingSaveConfirmation = true
+                        let saved = captureFolderManager.loadAnnotationMetadata()
+                        if saved == nil && (captureFolderManager.hasAnnotationMetadata() || captureFolderManager.hasAnnotatedImage()) {
+                            unreadableAnnotations = true
+                            return
+                        }
+                        if let oldName = saved?.sourceImageName ?? legacySourceImageName, let sourceImageName,
+                           oldName != sourceImageName, saved?.annotations.isEmpty == false {
+                            confirmReplace = true
                         } else {
-                            showingSaveError = true
+                            saveChanges()
                         }
                     }
                 )
@@ -124,20 +189,33 @@ struct FootprintAnnotationView: View {
                     AnnotationControlPanel(
                         annotationCount: annotations.count,
                         onClearAll: clearAllAnnotations,
-                        selectedSize: $selectedFootprintSize,
-                        onSizeChanged: { newSize in
-                            // 新しいサイズで追加される足跡に影響
-                        }
+                        selectedSize: $selectedFootprintSize
                     )
                 }
         }
-        .alert("保存完了", isPresented: $showingSaveConfirmation) {
-            Button("OK") {
-                onSaveComplete?()
-                dismiss()
+        .disabled(isSaving)
+        .overlay {
+            if isSaving {
+                ProgressView("印を保存しています…")
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
+        }
+        .interactiveDismissDisabled(isSaving || initialAnnotations != annotations)
+        .alert("変更を破棄しますか？", isPresented: $confirmDiscard) {
+            Button("編集を続ける", role: .cancel) {}
+            Button("破棄", role: .destructive) { dismiss() }
+        }
+        .alert("別の写真の印を置き換えますか？", isPresented: $confirmReplace) {
+            Button("キャンセル", role: .cancel) {}
+            Button("置き換えて保存", role: .destructive) { saveChanges() }
         } message: {
-            Text("\(annotations.count)個の足跡マーカーと共に画像が保存されました。")
+            Text("この記録でマーキングを保存できる写真は1枚です。")
+        }
+        .alert("保存済みの印を読み込めません", isPresented: $unreadableAnnotations) {
+            Button("閉じる", role: .cancel) { dismiss() }
+        } message: {
+            Text("元の記録を保護するため編集できません。写真の確認は引き続き利用できます。")
         }
         .alert("保存できませんでした", isPresented: $showingSaveError) {
             Button("OK", role: .cancel) { }
@@ -182,6 +260,7 @@ struct FootprintAnnotationView: View {
             
             // 既存のアノテーションを読み込む
             loadExistingAnnotations()
+            initialAnnotations = annotations
             
             logger.log("FootprintAnnotationView appeared with image: \(String(describing: captureImage.size)), existing annotations: \(annotations.count)")
         }
@@ -206,6 +285,7 @@ struct FootprintAnnotationView: View {
     private func annotationMarkersView(geometry: GeometryProxy) -> some View {
         AnnotationMarkersOverlay(
             annotations: annotations,
+            imageSize: ImageDisplayRect.aspectFitRect(imageSize: captureImage.size, in: geometry.size).size,
             selectedId: selectedAnnotation?.id,
             scalingId: scaleAnnotation?.id,
             draggingId: dragAnnotation?.id,
@@ -341,21 +421,8 @@ struct FootprintAnnotationView: View {
         if let index = annotations.firstIndex(where: { $0.id == annotation.id }) {
             // 実際の画像領域を取得
             guard let image = processedImage else { return }
-            let imageAspectRatio = image.size.width / image.size.height
-            let viewAspectRatio = geometry.size.width / geometry.size.height
-            
-            var actualImageRect: CGRect
-            
-            if imageAspectRatio > viewAspectRatio {
-                let imageHeight = geometry.size.width / imageAspectRatio
-                let yOffset = (geometry.size.height - imageHeight) / 2
-                actualImageRect = CGRect(x: 0, y: yOffset, width: geometry.size.width, height: imageHeight)
-            } else {
-                let imageWidth = geometry.size.height * imageAspectRatio
-                let xOffset = (geometry.size.width - imageWidth) / 2
-                actualImageRect = CGRect(x: xOffset, y: 0, width: imageWidth, height: geometry.size.height)
-            }
-            
+            let actualImageRect = ImageDisplayRect.aspectFitRect(imageSize: image.size, in: geometry.size)
+            guard !actualImageRect.isEmpty else { return }
             let currentPosition = annotations[index].position
             
             // オフセットを画像座標系に変換
@@ -401,36 +468,56 @@ struct FootprintAnnotationView: View {
     }
     
     private func clearAllAnnotations() {
+        selectedAnnotation = nil
         annotations.removeAll()
         logger.log("Cleared all annotations")
     }
     
-    private func saveAnnotatedImage() -> Bool {
-        let originalImage = processedImage ?? captureImage
-        let renderer = ImageRenderer(content: createAnnotatedImageView())
-        
-        // 元画像のサイズを維持し、高解像度でレンダリング
-        renderer.proposedSize = ProposedViewSize(originalImage.size)
-        renderer.scale = 1.0  // 等倍でレンダリング（サイズブーストを活かす）
-        
-        if let annotatedImage = renderer.uiImage {
-            guard saveImageToFolder(annotatedImage) else { return false }
-            logger.log("✅ Successfully rendered annotated image at size: \(String(describing: annotatedImage.size)), scale: \(renderer.scale)x")
-            
-            // 足跡サイズの確認ログ
-            for (index, annotation) in annotations.enumerated() {
-                let baseSize = annotation.size.iconSize * annotation.scaleMultiplier
-                let savedSize = SavedFootprintMarker.calculateSaveSize(for: annotation)
-                let ratio = String(format: "%.1f", savedSize / baseSize)
-                logger.log("足跡 \(index + 1) 保存サイズ: \(baseSize)pt → \(savedSize)pt (x\(ratio)) - 中心基準配置")
+    private func saveChanges() {
+        guard !isSaving else { return }
+        isSaving = true
+        let metadata = AnnotationMetadata(
+            annotations: annotations, imageSize: captureImage.size,
+            timestamp: Date(), sourceImageName: sourceImageName
+        )
+        Task { @MainActor in
+            defer { isSaving = false }
+            let renderer = ImageRenderer(content: createAnnotatedImageView())
+            renderer.proposedSize = ProposedViewSize(captureImage.size)
+            renderer.scale = 1
+            guard let image = renderer.uiImage else {
+                showingSaveError = true
+                return
             }
-        } else {
-            logger.error("❌ Failed to render annotated image")
-            return false
+            do {
+                try await Self.save(
+                    image: OrientationTransform.correctImageOrientation(image),
+                    metadata: metadata,
+                    imageURL: captureFolderManager.annotatedImageURL,
+                    metadataURL: captureFolderManager.annotationMetadataURL
+                )
+                initialAnnotations = metadata.annotations
+                onSaveComplete?()
+                dismiss()
+                AccessibilityNotification.Announcement("足跡の印を保存しました").post()
+            } catch {
+                logger.error("Failed to save footprint annotations: \(error)")
+                showingSaveError = true
+            }
         }
-        return true
     }
-    
+
+    private nonisolated static func save(image: UIImage, metadata: AnnotationMetadata,
+                                         imageURL: URL, metadataURL: URL) async throws {
+        guard let jpeg = image.jpegData(compressionQuality: 0.95) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try FootprintAnnotationStore.write(jpeg: jpeg, metadata: encoder.encode(metadata),
+                                           imageURL: imageURL, metadataURL: metadataURL)
+    }
+
     private func createAnnotatedImageView() -> some View {
         let imageToUse = processedImage ?? captureImage
         
@@ -442,15 +529,9 @@ struct FootprintAnnotationView: View {
             
             // アノテーションレイヤー
             ForEach(Array(annotations.enumerated()), id: \.element.id) { index, annotation in
-                ZStack {
-                    // スケール適用済みの足跡マーカー
-                    // 保存用の境界付きマーカー
-                    SavedFootprintMarker(
-                        annotation: annotation,
-                        annotationIndex: index,
-                        showBoundingBox: false
-                    )
-                }
+                FootprintSymbol(index: index, size: ImageDisplayRect.markerSize(
+                    annotation.actualSizeInPixels, in: imageToUse.size
+                ))
                 .position(
                     x: annotation.position.x * imageToUse.size.width,
                     y: annotation.position.y * imageToUse.size.height
@@ -461,651 +542,16 @@ struct FootprintAnnotationView: View {
         .clipped()
     }
     
-    private func saveImageToFolder(_ image: UIImage) -> Bool {
-        let annotatedImageURL = captureFolderManager.captureFolder
-            .appendingPathComponent("annotated_footprints.jpg")
-        
-        // 画像の向きを縦画面に修正
-        let correctedImage = OrientationTransform.correctImageOrientation(image)
-        
-        if let imageData = correctedImage.jpegData(compressionQuality: 0.95) {
-            do {
-                try imageData.write(to: annotatedImageURL, options: .atomic)
-                
-                // 詳細なサイズ情報をログ出力
-                let metadata = AnnotationMetadata(
-                    annotations: annotations,
-                    imageSize: CGSize(width: captureImage.size.width, height: captureImage.size.height),
-                    timestamp: Date(),
-                    sourceImageName: sourceImageName
-                )
-                
-                // Save annotation metadata
-                try saveAnnotationMetadata(metadata)
-                let stats = metadata.sizeStatistics
-                
-                logger.log("=== 保存する足跡情報 (\(annotations.count)個) ===")
-                logger.log("サイズ統計: 平均=\(String(format: "%.1f", stats.averageSize))pt, 範囲=\(String(format: "%.1f", stats.minSize))-\(String(format: "%.1f", stats.maxSize))pt")
-                logger.log("最频出サイズ: \(stats.mostCommonSize?.label ?? "N/A"), バラエティ: \(String(format: "%.2f", stats.sizeVariety))")
-                logger.log("足跡占有率: \(String(format: "%.3f", metadata.totalFootprintArea * 100))%")
-                
-                for (index, annotation) in annotations.enumerated() {
-                    let bounds = annotation.boundingSize
-                    logger.log("足跡 \(index + 1): サイズ=\(annotation.size.label)(\(String(format: "%.1f", annotation.actualSizeInPixels))pt), 境界=\(String(format: "%.1f", bounds.width))x\(String(format: "%.1f", bounds.height)), 位置=(\(String(format: "%.3f", annotation.position.x)), \(String(format: "%.3f", annotation.position.y)))")
-                }
-                logger.log("=== 保存完了: annotated_footprints.jpg ===")
-                
-                logger.log("✅ Successfully saved annotated image with \(annotations.count) footprints")
-                return true
-            } catch {
-                logger.error("Failed to save annotated image: \(error)")
-            }
-        }
-        return false
-    }
-    
-    
     private func loadExistingAnnotations() {
-        let metadataURL = captureFolderManager.captureFolder.appendingPathComponent("footprint_annotations.json")
-        
-        guard FileManager.default.fileExists(atPath: metadataURL.path) else {
-            logger.log("No existing annotations found - starting fresh")
+        guard let saved = captureFolderManager.loadAnnotationMetadata() else {
+            unreadableAnnotations = captureFolderManager.hasAnnotationMetadata() || captureFolderManager.hasAnnotatedImage()
+            annotations = []
             return
         }
-        
-        do {
-            let data = try Data(contentsOf: metadataURL)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            let existingMetadata = try decoder.decode(AnnotationMetadata.self, from: data)
-            if let savedImageName = existingMetadata.sourceImageName,
-               let sourceImageName,
-               savedImageName != sourceImageName {
-                annotations = []
-                return
-            }
-            annotations = existingMetadata.annotations
-            logger.log("Loaded \(annotations.count) existing annotations")
-        } catch {
-            logger.error("Failed to load existing annotations: \(error)")
-            annotations = [] // エラーの場合は空の配列から開始
+        guard (saved.sourceImageName ?? legacySourceImageName) == sourceImageName else {
+            annotations = []
+            return
         }
+        annotations = saved.annotations
     }
-    
-    private func saveAnnotationMetadata(_ metadata: AnnotationMetadata) throws {
-        let metadataURL = captureFolderManager.captureFolder
-            .appendingPathComponent("footprint_annotations.json")
-        
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(metadata)
-        try data.write(to: metadataURL, options: .atomic)
-        logger.log("Saved annotation metadata")
-    }
-    
-    // Moved to Utils/OrientationTransform.swift
-    // private func correctImageOrientation(_ image: UIImage) -> UIImage { ... }
-    
-    // Moved to Utils/OrientationTransform.swift
-    // private func transformLocationForImageOrientation(_ location: CGPoint, image: UIImage, geometry: GeometryProxy) -> CGPoint { ... }
-    
-    // Moved to Utils/OrientationTransform.swift
-    // private func reverseTransformPositionForImageOrientation(_ position: CGPoint, image: UIImage, geometry: GeometryProxy) -> CGPoint { ... }
 }
-
-// FootprintMarker moved to Views/Components/FootprintMarker.swift
-/* struct FootprintMarker: View {
-    let annotation: FootprintAnnotation
-    let annotationIndex: Int
-    let isSelected: Bool
-    let onRemove: () -> Void
-    let onDoubleTap: () -> Void
-    let onTap: () -> Void
-    
-    private var annotationColor: Color {
-        let colors: [Color] = [
-            .red, .blue, .green, .orange, .purple,
-            .pink, .cyan, .yellow, .indigo, .mint
-        ]
-        return colors[min(annotationIndex, colors.count - 1)]
-    }
-    
-    private var gradientColors: [Color] {
-        let baseColor = annotationColor
-        return [baseColor.opacity(0.8), baseColor, baseColor.opacity(0.6)]
-    }
-    
-    // スケールを考慮したアイコンサイズ
-    private var scaledIconSize: CGFloat {
-        return annotation.size.iconSize * annotation.scaleMultiplier
-    }
-    
-    // 適切なタッチエリアサイズ（アイコンサイズに応じて調整）
-    private var touchAreaSize: CGFloat {
-        let baseSize = scaledIconSize + 16
-        // 最小タッチエリアを44pt、最大を80ptに制限
-        return max(44, min(80, baseSize))
-    }
-    
-    var body: some View {
-        ZStack {
-            // タッチエリア
-            Circle()
-                .fill(Color.clear)
-                .frame(width: touchAreaSize, height: touchAreaSize)
-            
-            // 選択状態のハイライト背景
-            if isSelected {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [annotationColor.opacity(0.3), annotationColor.opacity(0.1), Color.clear],
-                            center: .center,
-                            startRadius: 0,
-                            endRadius: touchAreaSize / 2
-                        )
-                    )
-                    .frame(width: touchAreaSize * 1.5, height: touchAreaSize * 1.5)
-                    .scaleEffect(isSelected ? 1.2 : 1.0)
-                    .animation(.easeInOut(duration: 0.3), value: isSelected)
-            }
-            
-            // メインの足跡アイコン（グラデーション付き）
-            ZStack {
-                // 影
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: scaledIconSize, weight: .bold))
-                    .foregroundColor(.black.opacity(0.2))
-                    .offset(x: 1, y: 1)
-                
-                // メインアイコン
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: scaledIconSize, weight: .bold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: gradientColors,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(
-                        Image(systemName: "pawprint")
-                            .font(.system(size: scaledIconSize, weight: .bold))
-                            .foregroundColor(.white.opacity(0.8))
-                    )
-            }
-            .scaleEffect(isSelected ? 1.1 : 1.0)
-            .animation(.easeInOut(duration: 0.2), value: isSelected)
-            
-            // 選択状態の境界線
-            if isSelected {
-                Circle()
-                    .stroke(
-                        LinearGradient(
-                            colors: [annotationColor, annotationColor.opacity(0.5)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ), 
-                        lineWidth: 4
-                    )
-                    .frame(width: touchAreaSize + 8, height: touchAreaSize + 8)
-                    .scaleEffect(isSelected ? 1.0 : 0.8)
-                    .animation(.easeInOut(duration: 0.2), value: isSelected)
-            }
-            
-            // アノテーション番号（オプション）
-            if false { // 番号表示を無効化
-                Text("\(annotationIndex + 1)")
-                    .font(.caption2)
-                    .fontWeight(.bold)
-                    .foregroundColor(.white)
-                    .padding(4)
-                    .background(
-                        Circle()
-                            .fill(annotationColor)
-                            .overlay(
-                                Circle()
-                                    .stroke(Color.white, lineWidth: 1)
-                            )
-                    )
-                    .offset(x: touchAreaSize / 2 - 8, y: -touchAreaSize / 2 + 8)
-                    .transition(.scale.combined(with: .opacity))
-                    .animation(.easeInOut(duration: 0.2), value: isSelected)
-            }
-        }
-        .onTapGesture { onTap() }
-        .onLongPressGesture { onRemove() }
-    }
-} */
-
-// AnnotationControlPanel moved to Views/Components/AnnotationControlPanel.swift
-/* struct AnnotationControlPanel: View {
-    let annotationCount: Int
-    let onClearAll: () -> Void
-    @Binding var selectedSize: FootprintScaleSize
-    let onSizeChanged: (FootprintScaleSize) -> Void
-    
-    var body: some View {
-        HStack(spacing: 16) {
-            // 左側：足跡カウント
-            HStack(spacing: 8) {
-                Image(systemName: "pawprint.fill")
-                    .font(.title3)
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.orange, .red],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                
-                Text("\(annotationCount)/10")
-                    .font(.headline)
-                    .fontWeight(.bold)
-                    .foregroundColor(.primary)
-            }
-            
-            Spacer()
-            
-            // 中央：サイズ選択（コンパクト）
-            VStack(spacing: 4) {
-                Text("サイズ")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                
-                HStack(spacing: 8) {
-                    ForEach(FootprintScaleSize.allCases, id: \.self) { size in
-                        Button(action: {
-                            selectedSize = size
-                            onSizeChanged(size)
-                        }) {
-                            Image(systemName: "pawprint.fill")
-                                .font(.system(size: size.iconSize * 0.8))
-                                .foregroundStyle(
-                                    LinearGradient(
-                                        colors: selectedSize == size ? [.white, .white.opacity(0.8)] : [.gray, .gray.opacity(0.6)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-                        .frame(width: 32, height: 32)
-                        .background(
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: selectedSize == size ? [.blue, .blue.opacity(0.8)] : [Color(.systemGray5), Color(.systemGray6)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        )
-                        .scaleEffect(selectedSize == size ? 1.1 : 1.0)
-                        .animation(.easeInOut(duration: 0.2), value: selectedSize)
-                    }
-                }
-            }
-            
-            Spacer()
-            
-            // 右側：削除ボタン
-            if annotationCount > 0 {
-                Button(action: onClearAll) {
-                    Image(systemName: "trash.fill")
-                        .font(.title3)
-                        .foregroundColor(.white)
-                }
-                .frame(width: 40, height: 40)
-                .background(
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [.red, .red.opacity(0.8)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                )
-                .scaleEffect(1.0)
-                .animation(.easeInOut(duration: 0.2), value: annotationCount > 0)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(
-            RoundedRectangle(cornerRadius: 25)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 25)
-                        .stroke(
-                            LinearGradient(
-                                colors: [.white.opacity(0.2), .clear],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                )
-                .shadow(color: .black.opacity(0.1), radius: 10, x: 0, y: 5)
-        )
-    }
-} */
-
-// SizeSelectionButton removed (replaced by AnnotationControlPanel)
-/* struct SizeSelectionButton: View {
-    let size: FootprintScaleSize
-    let isSelected: Bool
-    let onTap: () -> Void
-    
-    var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 4) {
-                // サイズを視覚的に表現するアイコン
-                Image(systemName: "pawprint.fill")
-                    .font(.system(size: size.iconSize, weight: .bold))
-                    .foregroundColor(isSelected ? .white : .gray)
-                
-                Text(size.label)
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .foregroundColor(isSelected ? .white : .secondary)
-            }
-            .frame(width: 60, height: 50)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.blue : Color(.systemGray5))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(isSelected ? Color.blue : Color.clear, lineWidth: 2)
-                    )
-            )
-        }
-        .scaleEffect(isSelected ? 1.05 : 1.0)
-        .animation(.easeInOut(duration: 0.2), value: isSelected)
-    }
-} */
-
-// FootprintScaleSize moved to Models/FootprintTypes.swift
-/* enum FootprintScaleSize: String, CaseIterable {
-    case small = "small"
-    case medium = "medium"
-    case large = "large"
-    
-    var scale: CGFloat {
-        switch self {
-        case .small: return 0.7
-        case .medium: return 1.0
-        case .large: return 1.4
-        }
-    }
-    
-    var label: String {
-        switch self {
-        case .small: return "小"
-        case .medium: return "中"
-        case .large: return "大"
-        }
-    }
-    
-    var iconSize: CGFloat {
-        switch self {
-        case .small: return 14
-        case .medium: return 18
-        case .large: return 22
-        }
-    }
-} */
-
-// MARK: - Data Models
-
-// FootprintAnnotation moved to Models/FootprintTypes.swift
-/* struct FootprintAnnotation: Identifiable, Codable {
-    let id = UUID()
-    var position: CGPoint
-    let size: FootprintSize
-    var scaleMultiplier: CGFloat = 1.0
-    
-    // 足跡の実際の大きさ情報（保存時のピクセルサイズ）
-    var actualSizeInPixels: CGFloat {
-        return size.iconSize * scaleMultiplier
-    }
-    
-    // 足跡の境界情報（表示・保存時の範囲）
-    var boundingSize: FootprintBounds {
-        let actualSize = actualSizeInPixels
-        let padding: CGFloat = 8
-        return FootprintBounds(
-            width: actualSize + padding * 2,
-            height: actualSize + padding * 2,
-            iconSize: actualSize
-        )
-    }
-    
-    // 保存時の境界情報（大きめサイズ）
-    var saveBoundingSize: FootprintBounds {
-        let saveSize = SavedFootprintMarker.calculateSaveSize(for: self)
-        let padding: CGFloat = 16  // 保存時は大きめのパディング
-        return FootprintBounds(
-            width: saveSize + padding * 2,
-            height: saveSize + padding * 2,
-            iconSize: saveSize
-        )
-    }
-    
-    init(position: CGPoint, size: FootprintSize, scaleMultiplier: CGFloat = 1.0) {
-        self.position = position
-        self.size = size
-        self.scaleMultiplier = scaleMultiplier
-    }
-} */
-
-// FootprintSize moved to Models/FootprintTypes.swift
-/* enum FootprintSize: String, CaseIterable, Codable {
-    case small = "small"
-    case medium = "medium"
-    case large = "large"
-    
-    var label: String {
-        switch self {
-        case .small: return "小"
-        case .medium: return "中"
-        case .large: return "大"
-        }
-    }
-    
-    var iconSize: CGFloat {
-        switch self {
-        case .small: return 24
-        case .medium: return 32
-        case .large: return 40
-        }
-    }
-} */
-
-// AnnotationMetadata moved to Models/FootprintTypes.swift
-/* struct AnnotationMetadata: Codable {
-    let annotations: [FootprintAnnotation]
-    let imageSize: CGSize
-    let timestamp: Date
-    
-    // 足跡のサイズ統計情報
-    var sizeStatistics: FootprintSizeStatistics {
-        let sizes = annotations.map { $0.actualSizeInPixels }
-        return FootprintSizeStatistics(
-            totalCount: annotations.count,
-            averageSize: sizes.isEmpty ? 0 : sizes.reduce(0, +) / Double(sizes.count),
-            minSize: sizes.min() ?? 0,
-            maxSize: sizes.max() ?? 0,
-            sizeDistribution: Dictionary(grouping: annotations) { annotation in
-                annotation.size
-            }.mapValues { $0.count }
-        )
-    }
-    
-    // 足跡の総面積（画像全体に占める割合）
-    var totalFootprintArea: Double {
-        let imageArea = imageSize.width * imageSize.height
-        let footprintArea = annotations.reduce(0.0) { total, annotation in
-            let bounds = annotation.boundingSize
-            return total + Double(bounds.width * bounds.height)
-        }
-        return footprintArea / Double(imageArea)
-    }
-} */
-
-// 足跡の境界情報
-// FootprintBounds moved to Models/FootprintTypes.swift
-/* struct FootprintBounds: Codable {
-    let width: CGFloat
-    let height: CGFloat
-    let iconSize: CGFloat
-    
-    // 中心からのオフセットで境界を取得
-    func rect(centeredAt center: CGPoint) -> CGRect {
-        return CGRect(
-            x: center.x - width / 2,
-            y: center.y - height / 2,
-            width: width,
-            height: height
-        )
-    }
-} */
-
-// 足跡サイズの統計情報
-// FootprintSizeStatistics moved to Models/FootprintTypes.swift
-/* struct FootprintSizeStatistics: Codable {
-    let totalCount: Int
-    let averageSize: Double
-    let minSize: CGFloat
-    let maxSize: CGFloat
-    let sizeDistribution: [FootprintSize: Int]
-    
-    // 最も一般的なサイズ
-    var mostCommonSize: FootprintSize? {
-        return sizeDistribution.max(by: { $0.value < $1.value })?.key
-    }
-    
-    // サイズのバラエティ指数（0＝均一、高い＝バラバラ）
-    var sizeVariety: Double {
-        let uniqueSizes = Set(sizeDistribution.keys).count
-        return Double(uniqueSizes) / max(1.0, Double(totalCount))
-    }
-} */
-
-// 保存用のシンプルな足跡マーカー
-// 保存用の境界付き足跡マーカー
-// SavedFootprintMarker moved to Views/Components/SavedFootprintMarker.swift
-/* struct SavedFootprintMarker: View {
-    let annotation: FootprintAnnotation
-    let annotationIndex: Int
-    let showBoundingBox: Bool
-    
-    init(annotation: FootprintAnnotation, annotationIndex: Int, showBoundingBox: Bool = false) {
-        self.annotation = annotation
-        self.annotationIndex = annotationIndex
-        self.showBoundingBox = showBoundingBox
-    }
-    
-    // 静的メソッドでサイズ計算を共有
-    static func calculateSaveSize(for annotation: FootprintAnnotation) -> CGFloat {
-        let baseSize = annotation.size.iconSize * annotation.scaleMultiplier
-        let sizeBoost: CGFloat
-        
-        switch annotation.size {
-        case .small: sizeBoost = 12.0  // 10倍超のブースト
-        case .medium: sizeBoost = 10.0 // 10倍ブースト
-        case .large: sizeBoost = 8.0   // 8倍ブースト（大きいサイズは控えめ）
-        }
-        
-        // クランプ範囲を拡大して表示時のサイズ分散を保持
-        let minSavedSize: CGFloat = 50   // 150→50に縮小（小さい足跡もしっかり保存）
-        let maxSavedSize: CGFloat = 1200 // 600→1200に拡大（大きい足跡も保存）
-        let boostedSize = baseSize * sizeBoost
-        
-        return max(minSavedSize, min(maxSavedSize, boostedSize))
-    }
-    
-    private var annotationColor: Color {
-        let colors: [Color] = [
-            .red, .blue, .green, .orange, .purple,
-            .pink, .cyan, .yellow, .indigo, .mint
-        ]
-        return colors[min(annotationIndex, colors.count - 1)]
-    }
-    
-    // 保存用の統一サイズ（静的メソッドを使用）
-    private var displaySize: CGFloat {
-        return SavedFootprintMarker.calculateSaveSize(for: annotation)
-    }
-    
-    var body: some View {
-        ZStack {
-            // 境界矩形（保存時の確実な領域確保）
-            if showBoundingBox {
-                let bounds = annotation.saveBoundingSize
-                Rectangle()
-                    .stroke(
-                        LinearGradient(
-                            colors: [annotationColor.opacity(0.4), annotationColor.opacity(0.2)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 2
-                    )
-                    .background(
-                        Rectangle()
-                            .fill(annotationColor.opacity(0.05))
-                    )
-                    .frame(width: bounds.width, height: bounds.height)
-            }
-            
-            // 足跡アイコン本体
-            footprintIconContent
-                .frame(width: displaySize, height: displaySize)
-        }
-        // 重要: 境界矩形のサイズでフレームを設定
-        .frame(
-            width: annotation.saveBoundingSize.width,
-            height: annotation.saveBoundingSize.height
-        )
-    }
-    
-    // 足跡アイコンの内容
-    private var footprintIconContent: some View {
-        ZStack {
-            // 影
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: displaySize, weight: .bold))
-                .foregroundColor(.black.opacity(0.2))
-                .offset(x: 2, y: 2)
-            
-            // メインアイコン（グラデーション付き）
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: displaySize, weight: .bold))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [annotationColor, annotationColor.opacity(0.7), annotationColor.opacity(0.5)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    Image(systemName: "pawprint")
-                        .font(.system(size: displaySize, weight: .bold))
-                        .foregroundColor(.white.opacity(0.9))
-                )
-            
-            // 境界線（緺麗に）
-            Circle()
-                .stroke(
-                    LinearGradient(
-                        colors: [annotationColor.opacity(0.3), Color.clear],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 3
-                )
-                .frame(width: displaySize + 12, height: displaySize + 12)
-        }
-    }
-} */

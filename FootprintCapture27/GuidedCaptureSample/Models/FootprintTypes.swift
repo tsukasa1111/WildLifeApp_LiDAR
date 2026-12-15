@@ -56,7 +56,7 @@ enum FootprintSize: String, CaseIterable, Codable {
 
 // MARK: - Footprint Model
 
-struct FootprintAnnotation: Identifiable, Codable {
+struct FootprintAnnotation: Identifiable, Codable, Equatable {
     let id: UUID
     var position: CGPoint // 正規化座標 (0..1)
     var size: FootprintSize
@@ -86,17 +86,6 @@ struct FootprintAnnotation: Identifiable, Codable {
             width: actualSize + padding * 2,
             height: actualSize + padding * 2,
             iconSize: actualSize
-        )
-    }
-    
-    // 保存時の境界情報（大きめサイズ）
-    var saveBoundingSize: FootprintBounds {
-        let saveSize = SavedFootprintMarker.calculateSaveSize(for: self)
-        let padding: CGFloat = 16
-        return FootprintBounds(
-            width: saveSize + padding * 2,
-            height: saveSize + padding * 2,
-            iconSize: saveSize
         )
     }
     

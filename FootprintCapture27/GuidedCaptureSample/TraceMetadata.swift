@@ -48,18 +48,12 @@ struct TraceMetadata: Codable, Identifiable {
         // Decode explicit formats rather than accepting Date's default 2001 epoch
         // for a Unix timestamp, which silently shifts the recorded date.
         if let timestampString = try? container.decode(String.self, forKey: .timestamp) {
-            let formatter = ISO8601DateFormatter()
-            if let date = formatter.date(from: timestampString) {
-                timestamp = date
-            } else {
-                formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                guard let date = formatter.date(from: timestampString) else {
-                    throw DecodingError.dataCorruptedError(
-                        forKey: .timestamp, in: container, debugDescription: "Invalid ISO 8601 timestamp"
-                    )
-                }
-                timestamp = date
+            guard let date = Self.recordedDate(timestampString) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .timestamp, in: container, debugDescription: "Invalid ISO 8601 timestamp"
+                )
             }
+            timestamp = date
         } else if let rawTimestamp = try? container.decode(Double.self, forKey: .timestamp) {
             timestamp = rawTimestamp >= 1_000_000_000
                 ? Date(timeIntervalSince1970: rawTimestamp)
@@ -89,6 +83,21 @@ struct TraceMetadata: Codable, Identifiable {
         }
     }
     
+    private static func recordedDate(_ value: String) -> Date? {
+        // The app writes UTC seconds. Reject calendar rollovers and trailing text,
+        // while still reading older offsets and fractional seconds.
+        if let date = try? Date.ISO8601FormatStyle().parse(value), date.ISO8601Format() == value {
+            return date
+        }
+        guard value.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$"#,
+                          options: .regularExpression) != nil else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.isLenient = false
+        formatter.dateFormat = value.contains(".") ? "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX" : "yyyy-MM-dd'T'HH:mm:ssXXXXX"
+        return formatter.date(from: value)
+    }
+
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         
