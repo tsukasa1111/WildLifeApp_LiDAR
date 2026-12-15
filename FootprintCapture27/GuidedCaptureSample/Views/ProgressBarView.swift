@@ -5,39 +5,26 @@ Abstract:
 Encapsulated View support for the scanning progress meter.
 */
 
-// Should not depend on the data model, but driven from functional state passed into it.
-
-import RealityKit
+import Foundation
 import SwiftUI
 
 struct ProgressBarView: View {
-    @EnvironmentObject var appModel: AppDataModel
-    // The progress value from 0 to 1 that describes the amount of coverage completed.
-    var progress: Float
-    var estimatedRemainingTime: TimeInterval?
-    var processingStageDescription: String?
+    let progress: Float
+    let imageCount: Int?
+    let estimatedRemainingTime: TimeInterval?
+    let processingStageDescription: String?
 
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-
-    private var formattedEstimatedRemainingTime: String? {
-        guard let estimatedRemainingTime else { return nil }
-
+    private static let remainingTimeFormatter: DateComponentsFormatter = {
         let formatter = DateComponentsFormatter()
         formatter.zeroFormattingBehavior = .pad
         formatter.unitsStyle = .positional
         formatter.allowedUnits = [.minute, .second]
-        return formatter.string(from: estimatedRemainingTime)
-    }
+        return formatter
+    }()
 
-    private var numOfImages: Int {
-        guard let folderManager = appModel.captureFolderManager else { return 0 }
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: folderManager.imagesFolder,
-            includingPropertiesForKeys: nil
-        ) else {
-            return 0
-        }
-        return urls.filter { $0.pathExtension.uppercased() == "HEIC" }.count
+    private var formattedEstimatedRemainingTime: String? {
+        guard let estimatedRemainingTime, estimatedRemainingTime.isFinite, estimatedRemainingTime >= 0 else { return nil }
+        return Self.remainingTimeFormatter.string(from: estimatedRemainingTime)
     }
 
     var body: some View {
@@ -82,14 +69,10 @@ struct ProgressBarView: View {
                 VStack(alignment: .center) {
                     Image(systemName: "photo")
 
-                    Text(String(numOfImages))
-                        .frame(alignment: .bottom)
-                        .hidden()
-                        .overlay {
-                            Text(String(numOfImages))
-                                .font(.caption)
-                                .bold()
-                        }
+                    Text(imageCount.map { String($0) } ?? "—")
+                        .font(.caption)
+                        .bold()
+                        .monospacedDigit()
                 }
                 .font(.subheadline)
                 .padding(.trailing, 16)

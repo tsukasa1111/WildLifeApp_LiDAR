@@ -26,6 +26,7 @@ struct ReconstructionProgressView: View {
     @Binding var modelURL: URL?
 
     @State private var progress: Float = 0
+    @State private var imageCount: Int?
     @State private var estimatedRemainingTime: TimeInterval?
     @State private var processingStageDescription: String?
     @State private var errorMessage = ""
@@ -54,10 +55,19 @@ struct ReconstructionProgressView: View {
             Spacer()
             ProgressBarView(
                 progress: progress,
+                imageCount: imageCount,
                 estimatedRemainingTime: estimatedRemainingTime,
                 processingStageDescription: processingStageDescription
             )
             .padding(.horizontal, 24)
+            .task(id: appModel.captureFolderManager?.captureFolder) {
+                // Capture has finished. Count its files once, independently of model generation.
+                imageCount = nil
+                guard let folder = appModel.captureFolderManager?.captureFolder else { return }
+                let count = await Self.countImages(in: folder)
+                guard !Task.isCancelled, folder == appModel.captureFolderManager?.captureFolder else { return }
+                imageCount = count
+            }
             Spacer()
             Spacer()
         }
@@ -98,6 +108,10 @@ struct ReconstructionProgressView: View {
                 showError(error.localizedDescription)
             }
         }
+    }
+
+    private nonisolated static func countImages(in folder: URL) async -> Int? {
+        try? GalleryRecord.imageURLs(in: folder).count
     }
 
     private func showError(_ message: String) {
