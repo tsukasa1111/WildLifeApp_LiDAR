@@ -20,7 +20,17 @@
 
 記録はアプリのDocuments内のキャプチャフォルダに保存します。主なファイルは `Images/`、`metadata.json`、`annotated_footprints.jpg`、`footprint_annotations.json`、`Models/` です。
 
-通常の撮影経路はRealityKitのObject Captureを使います。点群と3Dモデルは写真を用いた再構成結果です。再構成時に保存する点群は1ファイルです。ARKitの深度マップを読むリアルタイム・ハイブリッド画面もソースにありますが、現在のメイン画面からは開けません。研究データとして扱う前に、実機で座標、縮尺、精度を検証してください。
+## 3D生成時の点群を確認する
+
+詳細で「点群データを表示」を開きます。RealityKitのObject Captureで再構成した記録では、次のデータを区別します。
+
+- **3D生成時の点群**　保存したUSDZのメッシュ識別子と一致する `Checkpoint/<UUID>/point_cloud.ply` を優先します。対応するファイルがある場合に限ります。
+- **写真の特徴点**　[PhotogrammetrySession.PointCloud](https://developer.apple.com/documentation/realitykit/photogrammetrysession/pointcloud) が返す疎な点群です。以前からのファイル名 `ultra_high_density_pointcloud.ply` もこの種類です。
+- **対応未確認**　生成元が一致するか分からないファイルは候補として選べます。異なる座標系のデータが混ざらないよう、別々に開きます。
+
+「詳細」では端末により50万〜100万点まで表示します。「軽量」に切り替えると操作の負荷を抑えられます。「PLY」で、画面上の表示点数にかかわらず選択した元ファイルを共有できます。過去の版で削除されたファイルは復元できません。
+
+これらは3D再構成に伴うデータです。ARKitの深度マップを読む試作画面はメイン画面から開けません。研究データとして扱う前に、実機で座標、縮尺、精度を検証してください。
 
 ## ビルド確認
 
