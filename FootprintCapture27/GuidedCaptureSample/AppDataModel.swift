@@ -43,7 +43,6 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable {
     @Published var messageList = TimedMessageList()
 
     enum ModelState {
-        case notSet
         case ready
         case capturing
         case metadataInput  // Show metadata input screen
@@ -58,7 +57,7 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable {
         case draftSaved
     }
 
-    @Published var state: ModelState = .notSet {
+    @Published var state: ModelState = .ready {
         didSet {
             logger.debug("didSet AppDataModel.state to \(String(describing: self.state))")
             performStateTransition(from: oldValue, to: state)
@@ -168,7 +167,6 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable {
     // Postpone creating ObjectCaptureSession and PhotogrammetrySession until necessary.
     override init() {
         super.init()
-        state = .ready
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(handleAppTermination(notification:)),
                                                name: UIApplication.willTerminateNotification,
@@ -288,11 +286,12 @@ extension AppDataModel {
         removeCaptureFolder()
     }
 
-    // Public method to create new capture session (with camera permission guard)
+    private var requestingCameraAccess = false
+
     func createNewCaptureSession() {
-        guard state == .ready, objectCaptureSession == nil else { return }
+        guard state == .ready, objectCaptureSession == nil, !requestingCameraAccess else { return }
         guard ObjectCaptureSession.isSupported else {
-            cameraUnavailableMessage = "このデバイスはObject Captureをサポートしていません。"
+            cameraUnavailableMessage = "この端末では撮影できません。保存済みの記録は閲覧・編集できます。"
             return
         }
         let status = AVCaptureDevice.authorizationStatus(for: .video)
@@ -304,18 +303,13 @@ extension AppDataModel {
                 showCameraUnavailableAlert = true
             }
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
+            requestingCameraAccess = true
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
                 Task { @MainActor in
-                    if granted {
-                        do { try self.startNewCapture() } catch {
-                            logger.error("Failed to start capture after permission: \(error.localizedDescription)")
-                            self.cameraUnavailableMessage = "キャプチャの開始に失敗しました: \(error.localizedDescription)"
-                            self.showCameraUnavailableAlert = true
-                        }
-                    } else {
-                        self.cameraUnavailableMessage = "カメラ権限がありません。設定アプリから有効にしてください。"
-                        self.showCameraUnavailableAlert = true
-                    }
+                    guard let self else { return }
+                    self.requestingCameraAccess = false
+                    // State or permission may have changed while the dialog was open.
+                    self.createNewCaptureSession()
                 }
             }
         case .denied, .restricted:
@@ -345,7 +339,7 @@ extension AppDataModel {
         
         if !ObjectCaptureSession.isSupported {
             logger.error("ObjectCaptureSession is not supported on this device!")
-            cameraUnavailableMessage = "このデバイスはObject Captureをサポートしていません。"
+            cameraUnavailableMessage = "この端末では撮影できません。保存済みの記録は閲覧・編集できます。"
             showCameraUnavailableAlert = true
             return
         }

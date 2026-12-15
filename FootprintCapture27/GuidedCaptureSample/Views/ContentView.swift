@@ -17,7 +17,6 @@ struct ContentView: View {
     var body: some View {
         PrimaryView()
             .onAppear(perform: {
-                UIApplication.shared.isIdleTimerDisabled = true
                 #if DEBUG && targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("-testMetadataForm") {
                     appModel.state = .metadataInput
@@ -25,9 +24,6 @@ struct ContentView: View {
                 }
                 #endif
                 appModel.createNewCaptureSession()
-            })
-            .onDisappear(perform: {
-                UIApplication.shared.isIdleTimerDisabled = false
             })
     }
 }

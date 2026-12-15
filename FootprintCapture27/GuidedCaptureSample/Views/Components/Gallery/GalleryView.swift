@@ -47,9 +47,7 @@ struct GC_GalleryView: View {
                 ContentUnavailableView {
                     Label("まだ記録がありません", systemImage: "pawprint")
                 } description: {
-                    Text(appModel.cameraUnavailableMessage.isEmpty
-                         ? "撮影した足跡や調査地点がここに並びます。"
-                         : "対応する実機で撮影した記録がここに並びます。")
+                    Text("撮影した足跡や調査地点がここに並びます。")
                 }
             } else {
                 results
