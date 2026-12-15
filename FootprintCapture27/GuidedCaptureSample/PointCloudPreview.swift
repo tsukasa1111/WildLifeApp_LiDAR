@@ -141,6 +141,38 @@ private struct PLYParser {
         rowCount += 1
         guard fields.count > header.lastColumn else { return }
         func field(_ index: Int) -> String { String(decoding: line[fields[index]], as: UTF8.self) }
+        // Decimal numerators through 2^24 and powers of ten through 10^9
+        // are exact in Float. One division then rounds just once, like Float(text).
+        // Leave exponents, longer decimals and unusual syntax to the standard parser.
+        func coordinate(_ index: Int) -> Float? {
+            let range = fields[index]
+            let negative = line[range.lowerBound] == 45
+            var start = range.lowerBound + (negative ? 1 : 0)
+            // Avoid scanning long tokens twice. A leading zero, a decimal
+            // point and nine fractional digits fit within eleven bytes.
+            guard range.upperBound - start <= 11 else { return Float(field(index)) }
+            var decimal = false
+            var magnitude = 0
+            var scale = 1
+            var hasDigit = false
+            while start < range.upperBound {
+                let byte = line[start]
+                start += 1
+                if byte == 46 && !decimal {
+                    decimal = true
+                    continue
+                }
+                let digit = byte &- 48
+                guard digit < 10 else { return Float(field(index)) }
+                hasDigit = true
+                magnitude = magnitude * 10 + Int(digit)
+                if decimal { scale *= 10 }
+                guard magnitude <= 16_777_216, scale <= 1_000_000_000 else { return Float(field(index)) }
+            }
+            guard hasDigit else { return nil }
+            let value = Float(magnitude) / Float(scale)
+            return negative ? -value : value
+        }
         func channel(_ index: Int) -> UInt8? {
             var value = 0
             for i in fields[index] {
@@ -151,9 +183,9 @@ private struct PLYParser {
             }
             return UInt8(value)
         }
-        guard let x = Float(field(header.x)), x.isFinite,
-              let y = Float(field(header.y)), y.isFinite,
-              let z = Float(field(header.z)), z.isFinite else { return }
+        guard let x = coordinate(header.x), x.isFinite,
+              let y = coordinate(header.y), y.isFinite,
+              let z = coordinate(header.z), z.isFinite else { return }
         let color: SIMD3<Float>
         if let rgb = header.rgb {
             guard let r = channel(rgb.r), let g = channel(rgb.g), let b = channel(rgb.b) else { return }

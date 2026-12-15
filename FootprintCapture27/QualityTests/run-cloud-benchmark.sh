@@ -5,10 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-base=b7203e414e530fb4e01f43f6248f6fad9c519f52
+base=${CLOUD_BASELINE:-b7203e414e530fb4e01f43f6248f6fad9c519f52}
 reader=FootprintCapture27/GuidedCaptureSample/PointCloudPreview.swift
-if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-    echo "比較元のコミット b7203e4 が必要です。" >&2
+if ! [[ $base =~ ^[0-9a-f]{7,40}$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    echo "比較元にはローカルにあるコミットのハッシュを指定してください。" >&2
     exit 1
 fi
 if [[ $# -ge 1 ]]; then

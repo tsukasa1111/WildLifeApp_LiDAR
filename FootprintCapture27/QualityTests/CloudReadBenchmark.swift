@@ -28,7 +28,14 @@ struct CloudReadBenchmark {
             }
             let end = millis()
             precondition(old.validCount == new.validCount && old.declaredCount == new.declaredCount)
-            precondition(old.points == new.points && old.colors == new.colors)
+            // Check each component, including the sign of zero. SIMD3 has a
+            // padding lane that must not be compared as part of the point.
+            func sameBits(_ lhs: SIMD3<Float>, _ rhs: SIMD3<Float>) -> Bool {
+                lhs.x.bitPattern == rhs.x.bitPattern && lhs.y.bitPattern == rhs.y.bitPattern
+                    && lhs.z.bitPattern == rhs.z.bitPattern
+            }
+            precondition(old.points.elementsEqual(new.points, by: sameBits))
+            precondition(old.colors.elementsEqual(new.colors, by: sameBits))
             count = new.points.count
             if run >= 2 {
                 oldTimes.append(run.isMultiple(of: 2) ? split - before : end - split)

@@ -60,6 +60,18 @@ struct PointCloudChecks {
         precondition(legacy.validCount == 2 && legacy.points[0] == SIMD3(-3.25, 0.0001, 9))
         precondition(legacy.colors[0] == SIMD3(1, Float(128) / 255, 0))
 
+        // Coordinate conversion must preserve even the sign of zero. Cover both
+        // sides of the exact-integer and decimal-place limits and invalid tokens.
+        let tokens = ["0", "-0", "-.0", "-0.0000000000", ".5", "1.", "00001.23",
+                      "16777215", "16777216", "16777217", "1.6777216", "-1.6777217",
+                      ".000000001", ".0000000001", "-.016777216", "0.123456789",
+                      "+0.3", "0x1.4p-8", "-1.5e-6", "1e-45", "3.4028235e+38", "1e+80",
+                      ".", "-", "-.", "..1", "2.3.4", "1-2", "nan", "inf",
+                      String(repeating: "0", count: 4_000) + "2", String(repeating: "9", count: 4_000)]
+        let decimals = try await load(header(tokens.count) + tokens.map { "\($0) 0 0 1 2 3\n" }.joined())
+        let expected = tokens.compactMap { Float($0) }.filter(\.isFinite)
+        precondition(decimals.points.map { $0.x.bitPattern } == expected.map(\.bitPattern))
+
         // Reused field ranges must not carry values from a previous row.
         let mixed = try await load(header(6) + """
            0  1  2  0000  0255  002
