@@ -83,6 +83,13 @@ Apple Silicon、macOS 15.6、Apple Swift 6.1.2、最適化あり。すべて合�
 - **iOS向けの読み込み計測**　M2 Pro、iOS 26.2のarm64シミュレータ、Swift 6.2.4、最適化あり。`b7203e4` との比較で、旧版の実記録40万点は279.569 msから114.636 ms、合成40万点は250.452 msから96.985 ms。予熱2回後、実行順を交互に変えた各7回の中央値。各点の座標と色が一致し、前後のSHA-256も一致した。実記録を外部に送信せず、端末の速度や寸法精度には換算していない。
 - **検証の範囲**　Mac上にXcode 26.3とiOS 26.2を導入し、別のBundle IDと表示名を持つiPhone用の署名なしReleaseビルドでarm64を確認した。実機での署名、起動、撮影は別途確認が必要。画像をまたぐ印の置換、単独削除、破棄と容量不足の復帰、VoiceOverの保存通知も実機で確認する。
 
+### 8. 3D生成時のPLYで短い十進座標を高速に読む
+
+- **課題と変更**　40万点で最大120万回、座標から文字列を作っていた。`458ddfc` では分子が2の24乗以下で小数9桁以内の短い十進数を、分子と分母の両方が `Float` に正確に収まる範囲で直接変換する。丸めは除算の1回だけ。負のゼロを維持し、範囲外の値や指数表記は標準の変換に渡す。
+- **測定**　M2 Pro、Swift 6.2.4、最適化あり。比較元は直前の `fc601e2`。旧版アプリで3D生成時に保存した40万点のPLYを使用し、予熱2回後に実行順を交互に変えた7回の中央値。Macは115.875 msから89.871 ms、iOS 26.2のarm64シミュレータは112.450 msから89.677 ms。別に、列の読み取りを改善する前の `b7203e4` と比べるとMacで270.377 msから89.472 ms。実行ごとに負荷が変わるため同一試行内で比較する。
+- **再評価**　全座標を指数表記（小数6桁）または固定小数10桁にした合成40万点では、最初の試作が約9%と13%遅くなった。符号を除いて11バイトを超える数値は最初から標準変換に渡すよう修正。最終版の同条件で指数表記は117.885 msから119.859 ms、小数10桁は121.610 msから122.688 ms。こうした入力では速度向上を確認できていない。
+- **検証と次の課題**　全40万点の各座標とRGBをビット単位で照合し、原本のSHA-256も一致した。負のゼロ、桁数の境界、特殊表記、破損行を回帰検査に追加。Macの回帰検査に成功。実機の撮影から再表示までの時間、描画負荷、計測精度は別途検証する。
+
 ## 再現手順
 
 ルートからmacOSのコマンドラインツールで実行する。一覧と点群のベンチマークには比較元のGit履歴が必要。点群は既定で合成40万点を使う。手元の読み取り専用比較ではスクリプトの引数にPLYのパスを指定できる。Apple Siliconで起動中の検証用iOSシミュレータのUDIDを環境変数 `CLOUD_SIMULATOR_ID` に指定すると、同じ比較をシミュレータで実行できる。一覧は5種類の動物、空のHEICファイル7,500個と50件分のモデルを用意し、旧版と新版を交互に測定する。予熱2回を除外し、画像のデコードは計測に含めない。サムネイルの照合には同じスクリプトでアプリアイコンのコピーを使う。
@@ -91,6 +98,7 @@ Apple Silicon、macOS 15.6、Apple Swift 6.1.2、最適化あり。すべて合�
 bash FootprintCapture27/QualityTests/check.sh
 bash FootprintCapture27/QualityTests/run-gallery-benchmark.sh
 bash FootprintCapture27/QualityTests/run-cloud-benchmark.sh
+CLOUD_BASELINE=fc601e2 bash FootprintCapture27/QualityTests/run-cloud-benchmark.sh
 work=$(mktemp -d)
 swiftc -O FootprintCapture27/GuidedCaptureSample/PointCloudPreview.swift \
   FootprintCapture27/QualityTests/PointCloudChecks.swift -o "$work/check"
