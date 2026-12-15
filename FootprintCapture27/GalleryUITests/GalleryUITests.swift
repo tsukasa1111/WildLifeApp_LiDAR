@@ -56,8 +56,16 @@ final class GalleryUITests: XCTestCase {
         XCTAssertTrue(pointCloud.waitForExistence(timeout: 5))
         if !pointCloud.isHittable { app.swipeUp() }
         pointCloud.tap()
-        XCTAssertTrue(app.staticTexts["6,400点"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["400,000点"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["全点を表示中"].exists)
         attachScreen("cloud")
+        app.buttons["軽量"].tap()
+        let sampled = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "点を抽出して表示")).firstMatch
+        XCTAssertTrue(sampled.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["400,000点"].exists)
+        app.descendants(matching: .any)["cloud.source"].firstMatch.tap()
+        app.buttons["写真の特徴点"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["6,400点"].waitForExistence(timeout: 15))
         app.navigationBars["点群データ"].buttons["閉じる"].tap()
         XCTAssertTrue(app.navigationBars["キャプチャ詳細"].waitForExistence(timeout: 5))
         if !app.buttons["足跡画像を確認"].isHittable { app.swipeDown() }
