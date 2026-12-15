@@ -15,7 +15,7 @@ struct MetadataEditor: View {
     @State private var notes: String
 
     let animalTypes = ["イノシシ", "シカ", "その他"]
-    let traceTypes = ["足跡", "糞", "食痕", "爪痕", "その他", "調査地点"]
+    let traceTypes = ["足跡", "糞", "食痕", "爪痕", "その他"]
     let weatherOptions = ["晴れ", "曇り", "雨", "雪", "霧", "その他"]
     let substrateOptions = ["硬い", "普通", "柔らかい"]
 
@@ -27,7 +27,7 @@ struct MetadataEditor: View {
         _hasFootprint = State(initialValue: metadata.hasFootprint)
         _animalType = State(initialValue: recognized ? metadata.animalType : "その他")
         _otherAnimal = State(initialValue: recognized ? "" : metadata.animalType)
-        _traceType = State(initialValue: metadata.traceType)
+        _traceType = State(initialValue: metadata.hasFootprint ? metadata.traceType : "足跡")
         _weather = State(initialValue: metadata.weather ?? "未記録")
         _substrate = State(initialValue: metadata.substrate ?? "未記録")
         _notes = State(initialValue: metadata.notes ?? "")
@@ -59,7 +59,7 @@ struct MetadataEditor: View {
                     Picker("天候", selection: $weather) {
                         options(["未記録"] + weatherOptions, including: weather)
                     }
-                    Picker("地面の柔らかさ", selection: $substrate) {
+                    Picker("地面の硬さ", selection: $substrate) {
                         options(["未記録"] + substrateOptions, including: substrate)
                     }
                 }
@@ -86,9 +86,6 @@ struct MetadataEditor: View {
             )) {
                 Button("OK", role: .cancel) {}
             } message: { Text(saveError ?? "") }
-            .onChange(of: hasFootprint) { _, present in
-                traceType = present ? "足跡" : "調査地点"
-            }
         }
     }
 

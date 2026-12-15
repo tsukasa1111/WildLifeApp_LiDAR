@@ -26,18 +26,12 @@ struct MetadataCard: View {
 
                 if let substrate = metadata.substrate {
                     let softnessText = getSoftnessText(from: substrate)
-                    MetadataRow(icon: "hand.point.down.fill", title: "地面の柔らかさ", value: softnessText, color: .brown)
+                    MetadataRow(icon: "hand.point.down.fill", title: "地面の硬さ", value: softnessText, color: .brown)
                 }
 
 
                 if let notes = metadata.notes, !notes.isEmpty {
                     MetadataRow(icon: "note.text", title: "備考", value: notes, color: .gray)
-                }
-
-                if let location = metadata.location {
-                    Divider().padding(.vertical, 4)
-                    let locationText = String(format: "%.6f, %.6f", location.coordinate.latitude, location.coordinate.longitude)
-                    MetadataRow(icon: "location.fill", title: "位置情報", value: locationText, color: .red)
                 }
             }
         }

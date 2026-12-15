@@ -113,6 +113,12 @@ actor GalleryReader {
         }
     }
 
+    static func folderTimestamp(_ folder: URL) -> Date? {
+        let prefix = String(folder.lastPathComponent.prefix(20))
+        guard let date = try? Date.ISO8601FormatStyle().parse(prefix), date.ISO8601Format() == prefix else { return nil }
+        return date
+    }
+
     func record(in folder: URL) -> GalleryRecord? {
         guard let images = try? GalleryRecord.imageURLs(in: folder),
               let first = images.min(by: { $0.lastPathComponent < $1.lastPathComponent }) else { return nil }
@@ -124,9 +130,9 @@ actor GalleryReader {
         } else {
             title = data == nil ? "動物未記録" : "記録を読めません"
         }
-        let prefix = String(folder.lastPathComponent.prefix(20))
-        let parsed = try? Date.ISO8601FormatStyle().parse(prefix)
-        let date = parsed?.ISO8601Format() == prefix ? parsed : metadata?.timestamp
+        // The folder can predate the observation or be renamed on import.
+        // Sort, display and search the timestamp used by the detail screen.
+        let date = metadata?.timestamp ?? Self.folderTimestamp(folder)
         let label = date.map { displayDate.string(from: $0) } ?? "日時不明"
         let fields = [title, label, metadata?.notes, metadata?.weather, metadata?.substrate, metadata?.traceType]
         return GalleryRecord(id: folder, firstImage: first, imageCount: images.count,

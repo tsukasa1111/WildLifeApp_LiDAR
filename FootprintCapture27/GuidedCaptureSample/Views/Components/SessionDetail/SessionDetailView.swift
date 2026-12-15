@@ -2,7 +2,7 @@
 See the LICENSE.txt file for this sample’s licensing information.
 
 Abstract:
-Top overlay button implementation for the capture overlay view.
+Details, editing and reconstruction for a saved observation.
 */
 
 import CoreLocation
@@ -168,7 +168,7 @@ struct SessionDetailView: View {
         if let metadata = detail.metadata {
             editDraft = metadata
         } else {
-            let timestamp = ISO8601DateFormatter().date(from: String(captureFolderURL.lastPathComponent.prefix(20)))
+            let timestamp = GalleryReader.folderTimestamp(captureFolderURL)
             editDraft = TraceMetadata(hasFootprint: true, animalType: "", traceType: "足跡",
                                       location: detail.location, timestamp: timestamp ?? Date())
         }
