@@ -18,6 +18,17 @@ else
     sample=$(find "$work/Checkpoint" -name point_cloud.ply -print -quit)
 fi
 git show "$base:$reader" | sed 's/PointCloud/BaselineCloud/g' > "$work/Baseline.swift"
-swiftc -O -swift-version 5 "$work/Baseline.swift" "$reader" \
+# On Apple Silicon, set CLOUD_SIMULATOR_ID to a booted test iPhone simulator.
+flags=(-O -swift-version 5)
+if [[ -n "${CLOUD_SIMULATOR_ID:-}" ]]; then
+    SDKROOT=$(xcrun --sdk iphonesimulator --show-sdk-path)
+    export SDKROOT
+    flags+=(-sdk "$SDKROOT" -target arm64-apple-ios18.0-simulator)
+fi
+swiftc "${flags[@]}" "$work/Baseline.swift" "$reader" \
     FootprintCapture27/QualityTests/CloudReadBenchmark.swift -o "$work/benchmark"
-"$work/benchmark" "$sample"
+if [[ -n "${CLOUD_SIMULATOR_ID:-}" ]]; then
+    xcrun simctl spawn "$CLOUD_SIMULATOR_ID" "$work/benchmark" "$sample"
+else
+    "$work/benchmark" "$sample"
+fi
