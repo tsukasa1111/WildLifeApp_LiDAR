@@ -2,6 +2,8 @@
 
 動物の足跡を撮影し、位置・環境情報と画像上の足跡マーカーを保存するiOSアプリです。`FootprintCapture27` は調査対象の27版を基にしています。
 
+[改善履歴・計測結果・検証手順・優先バックログ](QUALITY.md)
+
 ## 動作環境
 
 - 撮影: LiDARスキャナ、A14 Bionic以降、iOS / iPadOS 18以降を備えた実機
@@ -14,7 +16,7 @@
 2. 足跡の有無、動物、天候、地面の状態などを入力します。
 3. 必要に応じて画像を選び、足跡マーカーを配置して保存します。
 4. 3Dモデルを生成するか、写真とメタデータを下書きとして保存します。
-5. キャプチャ一覧から画像、注釈、メタデータ、生成した3Dモデルを確認します。
+5. 一覧で動物名、メモ、日付を検索します。詳細から写真と印を見比べたり、点群を表示したり、後から3Dモデルを生成したりできます。
 
 記録はアプリのDocuments内のキャプチャフォルダに保存します。主なファイルは `Images/`、`metadata.json`、`annotated_footprints.jpg`、`footprint_annotations.json`、`Models/` です。
 
@@ -22,7 +24,7 @@
 
 ## ビルド確認
 
-`.github/workflows/ios-build.yml` でiOSシミュレータ向けビルドと、撮影非対応時の一覧起動を確認します。手元でのビルド例:
+`.github/workflows/ios-build.yml` で保存処理・点群読み込みの回帰検査とiOSシミュレータ向けビルドを実行します。合成データを使って、検索・写真移動・編集・再起動・点群表示と書き出したJPEGも確認します。手元では次のコマンドでビルドできます。
 
 ```sh
 xcodebuild -project FootprintCapture27/GuidedCaptureSample.xcodeproj \
