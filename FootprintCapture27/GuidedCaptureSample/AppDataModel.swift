@@ -109,6 +109,7 @@ final class AppDataModel: NSObject, ObservableObject, Identifiable {
     @Published var lastModelGeneratedURL: URL?
     
     // MARK: - Camera permission / availability UI
+    private var requestingCameraAccess = false
     @Published var showCameraUnavailableAlert: Bool = false
     @Published var cameraUnavailableMessage: String = ""
     // Read-only gallery when camera is unavailable
@@ -285,8 +286,6 @@ extension AppDataModel {
               files.isEmpty, objectCaptureSession?.numberOfShotsTaken == 0 else { return }
         removeCaptureFolder()
     }
-
-    private var requestingCameraAccess = false
 
     func createNewCaptureSession() {
         guard state == .ready, objectCaptureSession == nil, !requestingCameraAccess else { return }
