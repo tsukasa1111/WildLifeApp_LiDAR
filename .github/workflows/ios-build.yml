@@ -14,6 +14,18 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check gallery, saved files, point clouds and reconstruction
         run: bash FootprintCapture27/QualityTests/check.sh
+      - name: Build unsigned Release for arm64 iPhone
+        run: |
+          xcodebuild -quiet \
+            -project FootprintCapture27/GuidedCaptureSample.xcodeproj \
+            -scheme GuidedCaptureSample \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DeviceBuild" \
+            CODE_SIGNING_ALLOWED=NO build
+          APP_PATH="$RUNNER_TEMP/DeviceBuild/Build/Products/Release-iphoneos/GuidedCaptureSample.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :DTPlatformName' "$APP_PATH/Info.plist")" = iphoneos
+          xcrun lipo -archs "$APP_PATH/GuidedCaptureSample" | grep -qw arm64
       - name: Build for iOS Simulator
         run: |
           xcodebuild \
