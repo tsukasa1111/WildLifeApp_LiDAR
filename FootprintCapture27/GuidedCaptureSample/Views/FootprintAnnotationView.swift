@@ -66,7 +66,6 @@ struct FootprintAnnotationView: View {
     @State private var initialAnnotations: [FootprintAnnotation] = []
     @State private var confirmDiscard = false
     @State private var confirmReplace = false
-    @State private var showingSaveConfirmation = false
     @State private var showingSaveError = false
     @State private var unreadableAnnotations = false
     @State private var isSaving = false
@@ -212,14 +211,6 @@ struct FootprintAnnotationView: View {
             Button("置き換えて保存", role: .destructive) { saveChanges() }
         } message: {
             Text("この記録でマーキングを保存できる写真は1枚です。")
-        }
-        .alert("保存完了", isPresented: $showingSaveConfirmation) {
-            Button("OK") {
-                onSaveComplete?()
-                dismiss()
-            }
-        } message: {
-            Text("\(annotations.count)個の足跡マーカーと共に画像が保存されました。")
         }
         .alert("保存済みの印を読み込めません", isPresented: $unreadableAnnotations) {
             Button("閉じる", role: .cancel) { dismiss() }
@@ -506,7 +497,9 @@ struct FootprintAnnotationView: View {
                     metadataURL: captureFolderManager.annotationMetadataURL
                 )
                 initialAnnotations = metadata.annotations
-                showingSaveConfirmation = true
+                onSaveComplete?()
+                dismiss()
+                AccessibilityNotification.Announcement("足跡の印を保存しました").post()
             } catch {
                 logger.error("Failed to save footprint annotations: \(error)")
                 showingSaveError = true
