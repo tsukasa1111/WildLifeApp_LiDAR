@@ -5,13 +5,16 @@ import SwiftUI
 #if os(iOS)
 struct PointCloud3DView: UIViewRepresentable {
     private let input: PointCloudScene.Input
+    private let lightweight: Bool
 
-    init(preview: PointCloudPreview) {
+    init(preview: PointCloudPreview, lightweight: Bool = false) {
         input = .preview(preview)
+        self.lightweight = lightweight
     }
 
     init(points: [SIMD3<Float>], colors: [SIMD3<Float>]) {
         input = .legacy(points, colors)
+        lightweight = false
     }
 
     func makeCoordinator() -> PointCloudScene { PointCloudScene() }
@@ -29,13 +32,15 @@ struct PointCloud3DView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
-        // SwiftUI also calls updateUIView immediately after makeUIView. Build only once
-        // and keep the user's zoom and rotation across unrelated view updates.
-        guard let scene = context.coordinator.update(input) else { return }
-        view.scene = scene
-        view.pointOfView = scene.rootNode.childNode(withName: "camera", recursively: false)
-        view.defaultCameraController.target = context.coordinator.target
-        view.setNeedsDisplay()
+        // Only a new cloud should change the user's zoom, orientation or orbit target.
+        let scene = context.coordinator.update(input)
+        if let scene {
+            view.scene = scene
+            view.pointOfView = scene.rootNode.childNode(withName: "camera", recursively: false)
+            view.defaultCameraController.target = context.coordinator.target
+        }
+        let rangeChanged = context.coordinator.setLightweight(lightweight)
+        if scene != nil || rangeChanged { view.setNeedsDisplay() }
     }
 }
 #endif
@@ -43,34 +48,46 @@ struct PointCloud3DView: UIViewRepresentable {
 @MainActor
 final class PointCloudScene {
     enum Input: Equatable {
-        case validated([SIMD3<Float>], [SIMD3<Float>])
+        case preview(PointCloudPreview)
         case legacy([SIMD3<Float>], [SIMD3<Float>])
-
-        static func preview(_ preview: PointCloudPreview) -> Self {
-            .validated(preview.points, preview.colors)
-        }
     }
 
     private var previous: Input?
+    private let lightLimit = PointCloudPreview.displayLimit()
+    private var pointElement: SCNGeometryElement?
     private(set) var target = SCNVector3Zero
+
+    func setLightweight(_ enabled: Bool) -> Bool {
+        guard let pointElement else { return false }
+        let count = pointElement.primitiveCount
+        let range = NSRange(location: 0, length: enabled ? min(lightLimit, count) : count)
+        guard pointElement.primitiveRange != range else { return false }
+        pointElement.primitiveRange = range
+        return true
+    }
 
     func update(_ input: Input) -> SCNScene? {
         guard previous != input else { return nil }
         previous = input
+        pointElement = nil
         let scene = SCNScene()
         let positions: [SIMD3<Float>]
         let rgb: [SIMD3<Float>]
+        let indices: [UInt32]
         switch input {
-        case let .validated(points, colors):
-            // The PLY reader already validated and sampled both arrays together.
-            (positions, rgb) = (points, colors)
+        case let .preview(preview):
+            positions = preview.points
+            rgb = preview.colors
+            indices = preview.drawOrder
         case let .legacy(points, colors):
             (positions, rgb) = legacySample(points: points, colors: colors)
+            indices = Array(0..<UInt32(positions.count))
         }
         guard !positions.isEmpty, positions.count == rgb.count else { return scene }
 
-        // Give the point primitive an explicit index for every retained vertex.
-        let element = SCNGeometryElement(indices: Array(0..<UInt32(positions.count)), primitiveType: .point)
+        let element = SCNGeometryElement(indices: indices, primitiveType: .point)
+        element.primitiveRange = NSRange(location: 0, length: positions.count)
+        pointElement = element
         element.pointSize = 0.003
         element.minimumPointScreenSpaceRadius = 1
         element.maximumPointScreenSpaceRadius = 4
@@ -111,7 +128,7 @@ final class PointCloudScene {
     }
 
     private func legacySample(points: [SIMD3<Float>], colors: [SIMD3<Float>]) -> ([SIMD3<Float>], [SIMD3<Float>]) {
-        let count = min(points.count, PointCloudPreview.displayLimit())
+        let count = min(points.count, lightLimit)
         var positions = [SIMD3<Float>]()
         var rgb = [SIMD3<Float>]()
         positions.reserveCapacity(count)

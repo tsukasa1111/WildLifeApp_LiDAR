@@ -62,7 +62,12 @@ final class GalleryUITests: XCTestCase {
         verifyRenderedCloud()
         app.buttons["軽量"].tap()
         let sampled = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "点を抽出して表示")).firstMatch
-        XCTAssertTrue(sampled.waitForExistence(timeout: 60))
+        XCTAssertTrue(sampled.waitForExistence(timeout: 5))
+        verifyRenderedCloud("cloud-light")
+        app.buttons["詳細"].tap()
+        XCTAssertTrue(app.staticTexts["全点を表示中"].waitForExistence(timeout: 5))
+        XCTAssertFalse(sampled.exists)
+        verifyRenderedCloud("cloud-restored")
         XCTAssertTrue(app.staticTexts["400,000点"].exists)
         app.descendants(matching: .any)["cloud.source"].firstMatch.tap()
         app.buttons["写真の特徴点"].firstMatch.tap()
@@ -155,20 +160,20 @@ final class GalleryUITests: XCTestCase {
 
     // The count appears before SceneKit has submitted its first frame. Wait
     // for the fixture's cyan surface, not just the surrounding SwiftUI controls.
-    private func verifyRenderedCloud() {
+    private func verifyRenderedCloud(_ name: String = "cloud") {
         let deadline = ProcessInfo.processInfo.systemUptime + 30
         repeat {
             let shot = XCUIScreen.main.screenshot()
             if let image = shot.image.cgImage, hasCloudPixels(image) {
                 let attachment = XCTAttachment(screenshot: shot)
-                attachment.name = "cloud"
+                attachment.name = name
                 attachment.lifetime = .keepAlways
                 add(attachment)
                 return
             }
             Thread.sleep(forTimeInterval: 0.3)
         } while ProcessInfo.processInfo.systemUptime < deadline
-        attachScreen("cloud-blank")
+        attachScreen(name + "-blank")
         XCTFail("40万点の件数表示後も、点群の色が描画領域に現れませんでした。")
     }
 

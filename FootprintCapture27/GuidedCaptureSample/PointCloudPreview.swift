@@ -1,11 +1,28 @@
 import Foundation
 
-struct PointCloudPreview: Sendable {
+struct PointCloudPreview: Sendable, Equatable {
     let fileSize: Int64
     let declaredCount: Int
     let validCount: Int
     let points: [SIMD3<Float>]
     let colors: [SIMD3<Float>]
+
+    // Build on the reader actor so SwiftUI can switch draw ranges in place.
+    let drawOrder: [UInt32]
+
+    static func makeDrawOrder(count: Int) throws -> [UInt32] {
+        let lightLimit = displayLimit()
+        var order = Array(0..<UInt32(count))
+        guard count > lightLimit else { return order }
+        // The prefix is the reservoir sample. Swapping retains every other point
+        // exactly once for full detail, without copying positions or colors.
+        for index in lightLimit..<count {
+            if index.isMultiple(of: 16_384) { try Task.checkCancellation() }
+            let slot = reservoirSlot(forCount: index + 1)
+            if slot < lightLimit { order.swapAt(slot, index) }
+        }
+        return order
+    }
 
     // SplitMix64 uses the one-based valid point count. A light draw range
     // and a sampled file read should select the same points for an intact scan.
@@ -164,7 +181,8 @@ private struct PLYParser {
         guard readHeader else { throw PointCloudReadError.invalidHeader }
         guard validCount > 0 else { throw PointCloudReadError.empty }
         return PointCloudPreview(fileSize: fileSize, declaredCount: header.count, validCount: validCount,
-                                 points: points, colors: colors)
+                                 points: points, colors: colors,
+                                 drawOrder: try PointCloudPreview.makeDrawOrder(count: points.count))
     }
 }
 

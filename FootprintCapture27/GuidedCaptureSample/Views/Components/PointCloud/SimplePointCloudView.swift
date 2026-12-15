@@ -16,12 +16,11 @@ struct SimplePointCloudView: View {
 
     private struct Request: Hashable {
         let url: URL
-        let lightweight: Bool
         let attempt: Int
     }
 
     var body: some View {
-        let request = Request(url: source.url, lightweight: lightweight, attempt: attempt)
+        let request = Request(url: source.url, attempt: attempt)
         VStack(spacing: 12) {
             HStack {
                 if sources.count > 1 {
@@ -54,7 +53,7 @@ struct SimplePointCloudView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let preview {
                 summary(preview)
-                PointCloud3DView(preview: preview)
+                PointCloud3DView(preview: preview, lightweight: lightweight)
                     .id(request)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -85,8 +84,7 @@ struct SimplePointCloudView: View {
             preview = nil
             errorMessage = nil
             do {
-                let limit = request.lightweight ? PointCloudPreview.displayLimit() : PointCloudPreview.detailedLimit()
-                let result = try await PointCloudReader().load(from: request.url, limit: limit)
+                let result = try await PointCloudReader().load(from: request.url, limit: PointCloudPreview.detailedLimit())
                 try Task.checkCancellation()
                 preview = result
             } catch {
@@ -98,11 +96,12 @@ struct SimplePointCloudView: View {
     }
 
     private func summary(_ preview: PointCloudPreview) -> some View {
-        VStack(spacing: 6) {
+        let visibleCount = lightweight ? min(preview.points.count, PointCloudPreview.displayLimit()) : preview.points.count
+        return VStack(spacing: 6) {
             Text("\(preview.validCount.formatted())点")
                 .font(.title2.bold())
-            if preview.points.count < preview.validCount {
-                Text("全体から\(preview.points.count.formatted())点を抽出して表示")
+            if visibleCount < preview.validCount {
+                Text("全体から\(visibleCount.formatted())点を抽出して表示")
                     .font(.subheadline)
             } else if preview.validCount == preview.declaredCount {
                 Text("全点を表示中").font(.subheadline)

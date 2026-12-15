@@ -44,14 +44,47 @@ struct SceneChecks {
             }
         }
         precondition(SIMD3<Float>(view.target) == SIMD3(499.5, 199.5, 1))
-        let position = scene.rootNode.childNode(withName: "camera", recursively: false)!.simdPosition
-        precondition(position == SIMD3(499.5, 199.5, 1999))
-        precondition(view.update(.preview(preview)) == nil)
+        let cameraNode = scene.rootNode.childNode(withName: "camera", recursively: false)!
+        precondition(cameraNode.simdPosition == SIMD3(499.5, 199.5, 1999))
 
-        let ground = view.update(.validated([SIMD3(-0.4, 0, -0.4), SIMD3(0.4, 0.03, 0.4)],
+        // The lightweight prefix must match a fresh sampled read, and restoring
+        // detail must still visit each original vertex and its color exactly once.
+        let limit = PointCloudPreview.displayLimit()
+        let light = try await PointCloudReader().load(from: file, limit: limit)
+        let element = clouds[0].elements[0]
+        precondition(element.primitiveRange == NSRange(location: 0, length: count))
+        precondition(element.bytesPerIndex == MemoryLayout<UInt32>.stride)
+        element.data.withUnsafeBytes { data in
+            var seen = [Bool](repeating: false, count: count)
+            for i in 0..<count {
+                let index = Int(data.loadUnaligned(fromByteOffset: i * element.bytesPerIndex, as: UInt32.self))
+                precondition(index < count && !seen[index])
+                seen[index] = true
+                if i < limit {
+                    precondition(preview.points[index] == light.points[i])
+                    precondition(preview.colors[index] == light.colors[i])
+                }
+            }
+        }
+        cameraNode.simdPosition = SIMD3(33, 20, 36)
+        cameraNode.eulerAngles = SCNVector3(0.3, 0.4, 0.1)
+        cameraNode.camera!.fieldOfView = 24
+        let orientation = cameraNode.simdOrientation
+        for enabled in [true, false, true, false] {
+            precondition(view.update(.preview(preview)) == nil)
+            precondition(view.setLightweight(enabled))
+            precondition(!view.setLightweight(enabled))
+            precondition(element.primitiveRange == NSRange(location: 0, length: enabled ? limit : count))
+            precondition(scene.rootNode.childNodes.compactMap(\.geometry)[0] === clouds[0])
+            precondition(cameraNode.simdPosition == SIMD3(33, 20, 36) && cameraNode.simdOrientation == orientation)
+            precondition(cameraNode.camera!.fieldOfView == 24)
+        }
+
+        let ground = view.update(.legacy([SIMD3(-0.4, 0, -0.4), SIMD3(0.4, 0.03, 0.4)],
                                             [SIMD3(repeating: 1), SIMD3(repeating: 1)]))!
         let above = ground.rootNode.childNode(withName: "camera", recursively: false)!
         precondition(above.simdWorldFront.y < -0.99 && above.simdWorldFront.z < 0)
+        precondition(!view.setLightweight(true))
         let legacy = view.update(.legacy(preview.points, preview.colors))!
         let sampled = legacy.rootNode.childNodes.compactMap(\.geometry)[0]
         precondition(sampled.elements[0].primitiveCount == PointCloudPreview.displayLimit())
@@ -60,6 +93,7 @@ struct SceneChecks {
         let camera = one.rootNode.childNode(withName: "camera", recursively: false)!
         precondition(camera.simdPosition.z > 0 && camera.camera!.zNear < Double(camera.simdPosition.z))
         precondition(view.update(.legacy([], []))!.rootNode.childNodes.isEmpty)
-        print("Scene checks passed (\(count) PLY vertices and colors)")
+        precondition(!view.setLightweight(true))
+        print("Scene checks passed (\(count) PLY vertices and colors, \(limit) lightweight, camera preserved)")
     }
 }
